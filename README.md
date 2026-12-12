@@ -1,0 +1,54 @@
+# Wedom Engine
+
+A small browser-based 2D game engine and editor (React + Pixi.js).
+
+```
+npm install
+npm run dev
+```
+
+## Features
+
+- **Textures**: import images in the left panel, then pick one per object. Sprites stay sharp
+  (pixel art mode). Images can stretch, **tile**, or be a **sprite sheet strip** (`frames` + `fps`). Objects can be flipped.
+- **Sound**: built-in retro effects (`jump`, `coin`, `hit`, `shoot`, `explosion`, `powerup`, `blip`, `lose`) plus imported sound files.
+  `game.sound.play('name', { volume, pitch })`, `game.sound.music('name')`.
+- **Physics**: box collisions with `static`, `kinematic` and `dynamic` bodies, gravity, bounce, friction,
+  sensors, moving platforms that carry riders, and `onCollide` events.
+- **Scripts**: give each object any number of **preset scripts** (platformer, top-down, patrol, follow,
+  collectible, hazard, camera follow, shooter, spin, bob) and/or a **custom script**.
+
+## Custom scripts
+
+```js
+function start(self, game) {}                // once, when the game starts
+function update(self, game, dt) {}           // 60 times a second
+function onCollide(self, other, game) {}     // when a physics contact begins
+```
+
+| On `self` | |
+|---|---|
+| `x y w h angle color opacity text` | look and position |
+| `vx vy` | velocity in px/s (moved by physics if the object has a body) |
+| `grounded`, `ground` | standing on something, and what |
+| `touches(tag)`, `touching()` | overlapping / pressed-against objects |
+| `frame`, `flipX` | sprite sheet frame, mirroring |
+
+| On `game` | |
+|---|---|
+| `input.down(code)`, `input.pressed(code)`, `input.mouse` | keyboard (`KeyA`, `Space`, `ArrowLeft`…) and mouse |
+| `sound.play(name, opts)`, `sound.music(name)` | audio |
+| `find(tag)`, `findAll(tag)`, `byName(name)` | look up objects |
+| `spawn(props)`, `destroy(obj)`, `restart()` | create and remove |
+| `vars`, `camera`, `world.gravity`, `time`, `screen` | shared state |
+
+## Code layout
+
+- `src/engine/physics.js`: collision and bodies
+- `src/engine/audio.js`: Web Audio sound effects and files
+- `src/engine/renderer.js`: Pixi drawing, textures, tiling, sprite sheets
+- `src/engine/behaviors.js`: preset scripts (add new presets here)
+- `src/engine/runtime.js`: runs scripts, presets and physics each step
+- `src/engine/templates.js`: custom-script starting points
+- `src/project.js`: saving, loading and the demo level
+- `src/App.jsx`, `Stage.jsx`, `Inspector.jsx`, `AssetPanel.jsx`: the editor UI

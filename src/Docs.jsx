@@ -1,0 +1,566 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { classHighlighter, highlightCode } from '@lezer/highlight'
+import { parser } from '@lezer/javascript'
+import { behaviors } from './engine/behaviors.js'
+import { BUILTIN_SOUNDS } from './engine/audio.js'
+import { WIDTH, HEIGHT } from './engine/renderer.js'
+import { X } from 'lucide-react'
+import Logo from './Logo.jsx'
+
+// ---- small building blocks -------------------------------------------------
+
+function Code({ children }) {
+  const source = children.trim()
+  const [copied, setCopied] = useState(false)
+  const parts = useMemo(() => {
+    const out = []
+    highlightCode(source, parser.parse(source), classHighlighter,
+      (text, cls) => out.push(cls ? <span key={out.length} className={cls}>{text}</span> : text),
+      () => out.push('\n'))
+    return out
+  }, [source])
+  const copy = () => {
+    navigator.clipboard?.writeText(source).then(() => {
+      setCopied(true)
+      setTimeout(() => setCopied(false), 1200)
+    })
+  }
+  return (
+    <div className="doc-code">
+      <button onClick={copy}>{copied ? 'Copied' : 'Copy'}</button>
+      <pre>{parts}</pre>
+    </div>
+  )
+}
+
+const C = ({ children }) => <code className="doc-inline">{children}</code>
+
+function Table({ head, rows }) {
+  return (
+    <table className="doc-table">
+      <thead><tr>{head.map((h) => <th key={h}>{h}</th>)}</tr></thead>
+      <tbody>
+        {rows.map((r, i) => (
+          <tr key={i}>{r.map((cell, j) => <td key={j}>{j === 0 ? <C>{cell}</C> : cell}</td>)}</tr>
+        ))}
+      </tbody>
+    </table>
+  )
+}
+
+const Note = ({ children }) => <p className="doc-note">{children}</p>
+
+// ---- the pages ----------------------------------------------------------------
+
+const sections = [
+  {
+    id: 'start', title: 'Getting started',
+    body: (
+      <>
+        <p>
+          Wedom Engine makes 2D games in the browser. A game is a <b>scene</b> of objects. Each object is a box with a
+          position and size that can show a color, an image or text. Objects come alive through <b>physics</b>,{' '}
+          <b>preset scripts</b> and your own <b>custom scripts</b>.
+        </p>
+        <h3>Your first game in five steps</h3>
+        <ol>
+          <li>In the main menu, create a project with the <b>Demo platformer</b> template.</li>
+          <li>Press <b>▶ Play</b>. Move with the arrow keys or A/D, jump with Space.</li>
+          <li>Press <b>■ Stop</b>, click the yellow coin and change its color in the Inspector.</li>
+          <li>Click the Player and change <b>jump</b> under <i>Platformer controls</i> to 800.</li>
+          <li>Play again. Every change is saved automatically.</li>
+        </ol>
+        <h3>The editor</h3>
+        <Table head={['Area', 'What it does']} rows={[
+          ['Top bar', 'Project name, add / duplicate / delete objects, Play and Stop, ☰ Menu, ? Docs.'],
+          ['Scene (left)', 'Every object, from back to front. ▲ Back / ▼ Front change which draws on top.'],
+          ['World, Images, Sounds (left)', 'Gravity, background color, and the images and sounds your project uses.'],
+          ['Stage (middle)', `Your level. The white frame is what the player sees at the start (${WIDTH}×${HEIGHT}). Scroll the mouse wheel to zoom, drag empty space (or right / middle-drag) to pan. Drag objects to move them; they snap to 10 px, hold Shift for 1 px.`],
+          ['Tabs (above the stage)', '🎮 Scene is your level. Open an object\'s script in its own tab with ⤢ Open in tab in the Inspector, or double-click the object in the Scene list. Close tabs with × or a middle-click.'],
+          ['Selected object', 'Drag the white squares to stretch it (snaps to 10 px, Shift for 1 px). Drag the round handle above it to rotate (15° steps, Shift for free).'],
+          ['Panel edges', 'Drag the edge of any panel to resize it. Drag it almost shut, or double-click it, to hide the panel; drag or double-click the edge again to bring it back. ◧ ⬓ ◨ in the top bar show or hide the panels too.'],
+          ['Zoom bar (bottom right)', '− / + zoom, the % button returns to 100%, Fit shows the whole game screen, ◎ centers the selected object.'],
+          ['Inspector (right)', 'Everything about the selected object: look, texture, physics and scripts.'],
+          ['Output (bottom)', 'Game status while playing, your game.vars values, and script errors.'],
+        ]} />
+        <h3>Keyboard shortcuts</h3>
+        <Table head={['Keys', 'Action']} rows={[
+          ['Delete / Backspace', 'Delete the selected object'],
+          ['Ctrl+Z', 'Undo'],
+          ['Ctrl+Y or Ctrl+Shift+Z', 'Redo'],
+          ['Ctrl+D', 'Duplicate the selected object'],
+          ['Ctrl+C / Ctrl+X / Ctrl+V', 'Copy, cut, paste objects (paste again for more copies)'],
+          ['Arrow keys', 'Nudge the selected object 1 px (with Shift: 10 px)'],
+          ['Ctrl+[ / Ctrl+]', 'Send the selected object back / bring it forward'],
+          ['Escape', 'Deselect'],
+          ['Ctrl+Enter', 'Play / Stop'],
+          ['Alt+Enter', 'Play in full screen (Esc leaves full screen, the game keeps running)'],
+        ]} />
+        <p>Shortcuts are off while you type in a field or the script box, and while the game is playing (except Ctrl+Enter).</p>
+        <Note>Projects are saved in this browser only. Clearing the browser's site data deletes them.</Note>
+      </>
+    ),
+  },
+  {
+    id: 'objects', title: 'Objects',
+    body: (
+      <>
+        <p>Every object has these fields. All of them can also be read and changed from scripts while the game runs.</p>
+        <Table head={['Field', 'Meaning']} rows={[
+          ['name', 'A label for you. Scripts can find it with game.byName().'],
+          ['tag', 'A group name such as player, enemy, solid or coin. Scripts and presets find objects by tag.'],
+          ['x, y', 'Top-left corner in pixels. x grows to the right, y grows downward.'],
+          ['w, h', 'Width and height in pixels.'],
+          ['angle', 'Rotation in degrees (looks only: collisions stay box-shaped).'],
+          ['color', 'Fill color, or text color for text objects.'],
+          ['opacity', '0 is invisible, 1 is solid.'],
+          ['text, fontSize', 'Show text instead of a box.'],
+          ['hidden', 'Set to true in a script to hide the object (it still collides).'],
+        ]} />
+        <h3>Anchoring</h3>
+        <p>The <b>Anchor</b> section of the Inspector controls how an object is held in place.</p>
+        <Table head={['Setting', 'What it does']} rows={[
+          ['lock in editor', 'The object cannot be picked, moved or stretched in the scene, so backgrounds and floors stay put while you work. Select it in the Scene list (🔒 toggles it there too). Locked objects ignore the arrow keys and the Delete key.'],
+          ['pin to screen', 'For HUD: score, health bars, buttons. x and y become a place on the game screen (inside the white frame), the camera never moves it, it always draws on top and it does not collide.'],
+          ['attach to', 'Follow another object (its parent), keeping the distance it has now: a hat on the player, a light on a car. Moving the parent in the scene moves it too. If the parent is destroyed, so is the child.'],
+          ['rotate with parent', 'Also turn when the parent turns, swinging around the parent\'s pivot.'],
+          ['pivot', 'The point the object rotates around: pick one of the 9 squares, or type 0 to 1 values (0.5, 0.5 is the center; 0.5, 1 is the bottom middle).'],
+        ]} />
+        <Code>{`
+// A pinned HUD button
+function update(self, game) {
+  self.opacity = self.mouseOver() ? 1 : 0.7
+  if (self.clicked()) game.restart()
+}`}</Code>
+        <Code>{`
+// Attach and detach from scripts: carry whatever you touch, drop it with G
+function update(self, game) {
+  const box = self.touches('crate')
+  if (box && !self.carrying) { game.attach(box, self); self.carrying = box }
+  if (self.carrying && game.input.pressed('KeyG')) { game.detach(self.carrying); self.carrying = null }
+}`}</Code>
+        <Note>Tags are the main way objects find each other. Give every floor and wall the same tag (the demo uses <C>solid</C>) and every enemy <C>enemy</C>.</Note>
+      </>
+    ),
+  },
+  {
+    id: 'textures', title: 'Textures and sprites',
+    body: (
+      <>
+        <p>Import images with <b>＋ Import images</b> in the left panel, then pick one in the Inspector under <b>Texture</b>.
+          The image is stretched to the object's size unless you choose otherwise.</p>
+        <Table head={['Setting', 'What it does']} rows={[
+          ['pixel art', '(World) Keeps small images sharp when scaled up. Turn it off for smooth, painted art.'],
+          ['flipX', 'Mirror the image. Movement presets flip it automatically to face the way they move.'],
+          ['tile', 'Repeat the image across the object instead of stretching it: good for ground and walls.'],
+          ['tileScale', 'How big each tile is drawn. 2 makes a 16 px tile 32 px.'],
+          ['frames', 'For a sprite sheet: how many equal frames sit side by side in one row.'],
+          ['fps', 'Frames per second to play the animation. 0 lets a script choose self.frame.'],
+        ]} />
+        <h3>Built-in characters</h3>
+        <p>Objects without an image don't have to be plain boxes. With <b>look</b> on <i>Auto</i>, an object tagged
+          <C>player</C> is drawn as a pixel-art <b>hero</b> and one tagged <C>enemy</C> as a <b>slime</b>. Pick <i>Hero</i>,
+          <i>Slime</i> or <i>Bat</i> to use one with any tag, or <i>Plain box</i> to turn it off. The object's color tints
+          the character (the hero's shirt, the slime's body, the bat's wings).</p>
+        <p>They animate by themselves from what the object is doing:</p>
+        <Table head={['Character', 'Animation']} rows={[
+          ['hero', 'Stands and blinks, runs when moving sideways, tucks its legs in the air (dynamic bodies). Faces where flipX says: the movement presets set it.'],
+          ['slime', 'Squishes slowly, faster while moving.'],
+          ['bat', 'Flaps its wings. Pairs well with the Follow preset and gravity scale 0.'],
+        ]} />
+        <p>Choosing an image replaces the character. Scripts can switch it too: <C>self.look = 'bat'</C>.</p>
+        <h3>Sprite sheets</h3>
+        <p>A sprite sheet is one image holding every animation frame in a row, for example 4 frames of 16×16
+          in a 64×16 image. Set <C>frames</C> to 4 and <C>fps</C> to 8 to loop it. To choose frames yourself, set fps to 0:</p>
+        <Code>{`
+// frames 0 = standing, frames 1-3 = walking
+function update(self, game, dt) {
+  const walking = Math.abs(self.vx) > 5
+  self.frame = walking ? 1 + Math.floor(game.time * 10) % 3 : 0
+}`}</Code>
+        <Note>Use small images. Browser storage holds about 5 MB for all projects together.</Note>
+      </>
+    ),
+  },
+  {
+    id: 'physics', title: 'Physics',
+    body: (
+      <>
+        <p>Pick a <b>body</b> type in the Inspector to make an object part of physics. Collisions use the object's box.</p>
+        <Table head={['Body', 'Use it for']} rows={[
+          ['none', 'Decorations, text, pickups you check with touches(). No physics at all.'],
+          ['static', 'Floors, walls, platforms. Never moves; other bodies are blocked by it.'],
+          ['kinematic', 'Moving platforms and doors. Moves only by its own vx / vy, ignores gravity, carries what stands on it.'],
+          ['dynamic', 'Players, enemies, crates. Falls with gravity and is blocked by every other solid body.'],
+        ]} />
+        <h3>Body settings</h3>
+        <Table head={['Field', 'Meaning']} rows={[
+          ['vx, vy', 'Velocity in pixels per second. Physics moves the object by this every frame.'],
+          ['gravityScale', '1 = normal, 0 = floats (top-down games), 2 = falls twice as fast.'],
+          ['bounce', '0 = stops dead, 1 = bounces back at full speed.'],
+          ['friction', 'How quickly it slows down while standing on something (0 to 1).'],
+          ['sensor', 'Detects touches but blocks nothing: triggers, checkpoints, goal zones.'],
+          ['grounded', '(read only) true while standing on something.'],
+          ['ground', '(read only) the object it is standing on, or null.'],
+        ]} />
+        <p>World gravity is set in the left panel (default 1200 px/s²) and can be changed by scripts through <C>game.world.gravity</C>.</p>
+        <h3>Moving with physics</h3>
+        <p>For bodies, set velocity instead of changing x and y, so walls stop you:</p>
+        <Code>{`
+function update(self, game, dt) {
+  const i = game.input
+  self.vx = (i.down('ArrowRight') - i.down('ArrowLeft')) * 200
+  if (self.grounded && i.pressed('Space')) self.vy = -550
+}`}</Code>
+        <h3>A moving platform</h3>
+        <Code>{`
+// body: kinematic
+function update(self, game, dt) {
+  self.vx = Math.sin(game.time) * 120   // slides left and right
+}`}</Code>
+        <Note>Very fast, very thin objects can pass through each other in one frame. Keep walls at least 16 px thick.</Note>
+      </>
+    ),
+  },
+  {
+    id: 'sound', title: 'Sound',
+    body: (
+      <>
+        <p>Every project has built-in retro sounds, made by the engine with no files needed:</p>
+        <p className="doc-chips">{Object.keys(BUILTIN_SOUNDS).map((s) => <C key={s}>{s}</C>)}</p>
+        <p>Import your own (mp3, wav, ogg) with <b>＋ Import sounds</b>. Use the name shown in the Sounds panel;
+          rename it there. An imported sound with the same name as a built-in one replaces it.</p>
+        <Code>{`
+game.sound.play('coin')
+game.sound.play('jump', { volume: 0.5 })           // 0 to 1
+game.sound.play('shoot', { pitch: 1.5 })           // higher and faster
+game.sound.play('hit', { pitch: 0.9 + Math.random() * 0.2 })  // a little different each time
+
+const engine = game.sound.play('motor', { loop: true })
+engine.stop()                                      // stop that one sound
+
+game.sound.music('theme', { volume: 0.4 })         // loops; replaces the previous music
+game.sound.music(null)                             // stop the music
+game.sound.stopAll()`}</Code>
+        <Note>Play a sound when something happens, not on every frame. Inside update(), wrap it in a check such as
+          <C>if (game.input.pressed('Space'))</C>, otherwise it plays 60 times a second.</Note>
+      </>
+    ),
+  },
+  {
+    id: 'presets', title: 'Preset scripts',
+    body: (
+      <>
+        <p>Presets are ready-made behaviors. Add them under <b>Preset scripts</b> in the Inspector and change their options.
+          An object can have several presets plus a custom script; they all run every frame, presets first.</p>
+        {Object.entries(behaviors).map(([type, p]) => (
+          <div className="doc-preset" key={type}>
+            <h4>{p.label}</h4>
+            <p>{p.description}</p>
+            <p className="doc-chips">
+              {Object.entries(p.options).map(([k, v]) => <C key={k}>{k}: {JSON.stringify(v)}</C>)}
+            </p>
+          </div>
+        ))}
+        <h3>Presets from scripts</h3>
+        <p>Spawned objects can use presets too, by type name:</p>
+        <Code>{`
+game.spawn({
+  x: 100, y: 0, w: 24, h: 24, color: '#ffd166',
+  behaviors: [{ type: 'collectible', score: 5 }, { type: 'bob' }],
+})`}</Code>
+      </>
+    ),
+  },
+  {
+    id: 'scripts', title: 'Writing scripts',
+    body: (
+      <>
+        <p>Select an object and write JavaScript in its <b>Custom script</b> box. A script is made of up to three functions,
+          which the engine calls for you. You only write the ones you need.</p>
+        <Code>{`
+// Once, when the game starts (or restarts).
+function start(self, game) {
+  self.health = 3
+}
+
+// 60 times a second. dt is the time since the last call, in seconds (1/60).
+function update(self, game, dt) {
+  self.x += 100 * dt        // 100 pixels per second
+}
+
+// When this object starts touching another physics body.
+function onCollide(self, other, game) {
+  if (other.tag === 'enemy') self.health -= 1
+}`}</Code>
+        <Table head={['Name', 'What it is']} rows={[
+          ['self', 'The object this script belongs to.'],
+          ['game', 'Everything else: input, sound, other objects, camera, shared values.'],
+          ['dt', 'Seconds since the last update. Multiply speeds by dt so games run the same everywhere.'],
+          ['other', 'In onCollide: the object that was touched.'],
+        ]} />
+        <h3>Your own values</h3>
+        <p>You can add any field to <C>self</C> (like <C>self.health</C> above) and it stays for the whole game.
+          Variables at the top of a script also work, and each object gets its own copy:</p>
+        <Code>{`
+let timer = 0
+
+function update(self, game, dt) {
+  timer += dt
+  if (timer > 2) {
+    timer = 0
+    self.color = self.color === '#ff0000' ? '#0000ff' : '#ff0000'
+  }
+}`}</Code>
+        <h3>Each frame, in order</h3>
+        <ol>
+          <li>Every object's presets, then its custom <C>update</C>, in Scene list order.</li>
+          <li>Physics moves bodies and resolves collisions.</li>
+          <li><C>onCollide</C> runs for contacts that just started.</li>
+          <li>Sprite animations advance, destroyed objects are removed.</li>
+        </ol>
+        <h3>Autocomplete</h3>
+        <p>In the script box, type <C>self.</C> or <C>game.</C> to list what you can use. Type <C>update</C> and press Enter
+          to insert the function. Ctrl+Space opens suggestions at any time.</p>
+      </>
+    ),
+  },
+  {
+    id: 'input', title: 'Keyboard and mouse',
+    body: (
+      <>
+        <Table head={['Code', 'Meaning']} rows={[
+          ["game.input.down('KeyA')", 'true every frame while the key is held. Use for moving.'],
+          ["game.input.pressed('Space')", 'true only on the frame the key went down. Use for jumping, shooting, menus.'],
+          ['game.input.mouse.x / .y', 'Mouse position in the game world (camera included).'],
+          ['game.input.mouse.screenX / .screenY', 'Mouse position on the game screen, ignoring the camera (for pinned HUD objects).'],
+          ['game.input.mouse.down', 'true while the mouse button is held.'],
+          ['game.input.mouse.clicked', 'true only on the frame the button was pressed.'],
+        ]} />
+        <h3>Key names</h3>
+        <Table head={['Keys', 'Names']} rows={[
+          ['Letters', 'KeyA … KeyZ'],
+          ['Numbers', 'Digit0 … Digit9'],
+          ['Arrows', 'ArrowUp, ArrowDown, ArrowLeft, ArrowRight'],
+          ['Others', 'Space, Enter, Escape, ShiftLeft, ControlLeft, Tab'],
+        ]} />
+        <p>A handy trick: <C>true - false</C> is 1 in JavaScript, so this gives -1, 0 or 1:</p>
+        <Code>{`const dir = game.input.down('KeyD') - game.input.down('KeyA')`}</Code>
+        <Code>{`
+// Turn to face the mouse and shoot on click
+function update(self, game, dt) {
+  const m = game.input.mouse
+  const cx = self.x + self.w / 2, cy = self.y + self.h / 2
+  self.angle = Math.atan2(m.y - cy, m.x - cx) * 180 / Math.PI
+  if (m.clicked) game.sound.play('shoot')
+}`}</Code>
+      </>
+    ),
+  },
+  {
+    id: 'api', title: 'Script reference',
+    body: (
+      <>
+        <h3>self</h3>
+        <Table head={['Name', 'Meaning']} rows={[
+          ['x, y, w, h, angle', 'Position, size, rotation'],
+          ['color, opacity, text, fontSize, hidden', 'Looks'],
+          ['name, tag', 'Labels'],
+          ['vx, vy', 'Velocity in px/s'],
+          ['body, gravityScale, bounce, friction, sensor', 'Physics settings (see Physics)'],
+          ['grounded, ground', 'Standing on something, and what'],
+          ['frame, frames, fps, flipX', 'Sprite animation'],
+          ['pinned, parent, parentRotate, pivotX, pivotY', 'Anchoring (see Objects)'],
+          ['mouseOver(), clicked()', 'Is the mouse over it / was it clicked this frame (works for pinned HUD objects too)'],
+          ['touches(tag)', 'An object with that tag that overlaps or presses against this one, or undefined'],
+          ['touching()', 'Every object overlapping or pressing against this one'],
+        ]} />
+        <h3>game</h3>
+        <Table head={['Name', 'Meaning']} rows={[
+          ['find(tag)', 'First object with the tag'],
+          ['findAll(tag)', 'Every object with the tag (an array)'],
+          ['byName(name)', 'Object with that name'],
+          ['spawn({ ... })', 'Create an object from any fields, including script and behaviors. Returns it.'],
+          ['destroy(object)', 'Remove an object at the end of this frame'],
+          ['restart()', 'Start the game over from the scene as you built it'],
+          ['attach(child, parent, rotate)', 'Make child follow parent from where it is now'],
+          ['detach(child)', 'Stop following'],
+          ['vars', 'An object for shared values, e.g. game.vars.score. Shown in Output while playing.'],
+          ['time', 'Seconds since the game started'],
+          ['camera.x, camera.y', 'Top-left of the visible area in the world. Change it to scroll.'],
+          ['screen.width, screen.height', `Size of the visible area (${WIDTH}×${HEIGHT})`],
+          ['world.gravity', 'Gravity strength in px/s²'],
+          ['objects', 'Every object in the game'],
+          ['input', 'Keyboard and mouse (see Keyboard and mouse)'],
+          ['sound', 'play, music, stopAll (see Sound)'],
+        ]} />
+      </>
+    ),
+  },
+  {
+    id: 'recipes', title: 'Recipes',
+    body: (
+      <>
+        <h3>Score display</h3>
+        <p>Add a text object with this script. Collectibles add to <C>game.vars.score</C>.</p>
+        <Code>{`
+function update(self, game) {
+  self.text = 'Score: ' + (game.vars.score || 0)
+}`}</Code>
+        <h3>Stomp enemies, get hurt from the side</h3>
+        <Code>{`
+// On the player (dynamic body, Platformer controls)
+function start(self) { self.lives = 3 }
+
+function onCollide(self, other, game) {
+  if (other.tag !== 'enemy') return
+  const fromAbove = self.y + self.h <= other.y + 4
+  if (fromAbove) {
+    game.destroy(other)
+    self.vy = -400                      // bounce off
+    game.sound.play('hit')
+  } else {
+    self.lives -= 1
+    game.sound.play('lose')
+    if (self.lives <= 0) game.restart()
+  }
+}`}</Code>
+        <h3>Goal flag that ends the level</h3>
+        <Code>{`
+// On a flag object (body: static, sensor: on). Needs a text object named Message.
+function onCollide(self, other, game) {
+  if (other.tag !== 'player') return
+  game.sound.play('powerup')
+  game.vars.won = true
+  game.byName('Message').text = 'You win!'
+}`}</Code>
+        <h3>Countdown timer</h3>
+        <Code>{`
+// On a text object
+function start(self, game) { game.vars.timeLeft = 30 }
+
+function update(self, game, dt) {
+  game.vars.timeLeft -= dt
+  self.text = 'Time: ' + Math.ceil(game.vars.timeLeft)
+  if (game.vars.timeLeft <= 0) game.restart()
+}`}</Code>
+        <h3>Enemy spawner</h3>
+        <Code>{`
+let wait = 0
+
+function update(self, game, dt) {
+  wait -= dt
+  if (wait > 0) return
+  wait = 2
+  game.spawn({
+    name: 'Bat', tag: 'enemy', x: self.x, y: self.y, w: 28, h: 20, color: '#a05cd6',
+    behaviors: [{ type: 'follow', targetTag: 'player', speed: 80 }, { type: 'hazard' }],
+  })
+}`}</Code>
+        <h3>Camera that only scrolls sideways</h3>
+        <Code>{`
+// On the player
+function update(self, game, dt) {
+  const target = self.x + self.w / 2 - game.screen.width / 2
+  game.camera.x += (Math.max(0, target) - game.camera.x) * 5 * dt
+}`}</Code>
+        <h3>Flash when hit</h3>
+        <Code>{`
+function onCollide(self, other, game) {
+  if (other.tag === 'enemy') self.flash = 0.5
+}
+
+function update(self, game, dt) {
+  if (self.flash > 0) {
+    self.flash -= dt
+    self.opacity = Math.floor(self.flash * 20) % 2 ? 0.3 : 1
+  } else {
+    self.opacity = 1
+  }
+}`}</Code>
+      </>
+    ),
+  },
+  {
+    id: 'export', title: 'Sharing your game',
+    body: (
+      <>
+        <p>Click <b>⬇ Export</b> in the editor's top bar (or <b>Export</b> on a project in the main menu) to download your
+          game as <b>one HTML file</b>. Everything is inside it: the engine, your objects, scripts, images and sounds.</p>
+        <ul>
+          <li>Double-click the file to play it in any modern browser, even with no internet.</li>
+          <li>Share it like any file, or upload it to a site that hosts HTML games.</li>
+          <li>Players see a start screen with your project name and click <b>▶ Play</b> (browsers only allow sound after a click).</li>
+          <li>The game fills the browser window, keeping its shape. Alt+Enter or the ⛶ button switches to full screen.</li>
+        </ul>
+        <Note>The file is about 0.6 MB plus your images and sounds. Export again after changes: the file is a snapshot.</Note>
+      </>
+    ),
+  },
+  {
+    id: 'trouble', title: 'Fixing problems',
+    body: (
+      <>
+        <Table head={['Problem', 'Try this']} rows={[
+          ['Red error in Output', 'It names the object and the problem. That object\'s script stops until you press Play again; fix it and replay.'],
+          ['"game is not defined"', 'Code must be inside start, update or onCollide, where game is passed in.'],
+          ['Player falls through the floor', 'Give the floor a body: static. Objects with body none are not solid.'],
+          ['Player cannot move', 'If it has a body, set vx / vy instead of x / y, and check it is not stuck inside another body.'],
+          ['onCollide never runs', 'Both objects need a body (not none). For things without bodies, check self.touches(tag) in update.'],
+          ['Sound plays non-stop', 'It is in update without a check. Use input.pressed or a flag so it runs once.'],
+          ['Image looks blurry', 'Turn on "pixel art" in World.'],
+          ['"Not saved" in the top bar', 'Storage is full. Delete unused images and sounds, or projects in the main menu.'],
+        ]} />
+      </>
+    ),
+  },
+]
+
+// ---- the page ----------------------------------------------------------------
+
+export default function Docs({ onClose }) {
+  const [current, setCurrent] = useState(sections[0].id)
+  const main = useRef(null)
+
+  useEffect(() => {
+    const key = (e) => e.key === 'Escape' && onClose()
+    window.addEventListener('keydown', key)
+    return () => window.removeEventListener('keydown', key)
+  }, [onClose])
+
+  // Highlight the section being read in the side menu.
+  const scrolled = () => {
+    const top = main.current.getBoundingClientRect().top
+    let seen = sections[0].id
+    for (const s of sections) {
+      if (document.getElementById(`doc-${s.id}`).getBoundingClientRect().top - top < 80) seen = s.id
+    }
+    setCurrent(seen)
+  }
+
+  const go = (id) => document.getElementById(`doc-${id}`).scrollIntoView({ behavior: 'smooth' })
+
+  return (
+    <div className="docs" role="dialog" aria-label="Documentation">
+      <nav className="docs-nav">
+        <div className="docs-title">
+          <strong><Logo size={22} />Docs</strong>
+          <button onClick={onClose} title="Close (Esc)" aria-label="Close docs"><X size={16} aria-hidden="true" /></button>
+        </div>
+        {sections.map((s) => (
+          <button key={s.id} className={current === s.id ? 'active' : ''} onClick={() => go(s.id)}>{s.title}</button>
+        ))}
+      </nav>
+      <main className="docs-main" ref={main} onScroll={scrolled}>
+        <div className="docs-content">
+          {sections.map((s) => (
+            <section key={s.id} id={`doc-${s.id}`}>
+              <h2>{s.title}</h2>
+              {s.body}
+            </section>
+          ))}
+        </div>
+      </main>
+    </div>
+  )
+}

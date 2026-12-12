@@ -1,0 +1,86 @@
+// Starting points for custom scripts. Insert one, then change anything.
+// For ready-made behavior with no code, use the presets in the Inspector instead.
+export const templates = {
+  'Empty script': `// Runs once when the game starts.
+function start(self, game) {
+}
+
+// Runs 60 times a second. dt is the time step in seconds.
+function update(self, game, dt) {
+}
+
+// Runs when this object starts touching another physics body.
+function onCollide(self, other, game) {
+}`,
+
+  'Move with velocity (needs a body)': `// Physics moves the object by vx / vy (pixels per second)
+// and stops it at static bodies. Set Body to dynamic in the Inspector.
+function start(self) {
+  self.gravityScale = 0
+}
+
+function update(self, game, dt) {
+  const i = game.input
+  self.vx = (i.down('KeyD') - i.down('KeyA')) * 200
+  self.vy = (i.down('KeyS') - i.down('KeyW')) * 200
+}`,
+
+  'Jump with sound': `// Needs a dynamic body. self.grounded is true when standing on something.
+function update(self, game, dt) {
+  const i = game.input
+  self.vx = (i.down('ArrowRight') - i.down('ArrowLeft')) * 220
+  if (self.grounded && i.pressed('Space')) {
+    self.vy = -550
+    game.sound.play('jump')
+  }
+}`,
+
+  'Collision events': `function onCollide(self, other, game) {
+  if (other.tag === 'enemy') {
+    game.sound.play('hit')
+    game.destroy(other)
+    game.vars.score = (game.vars.score || 0) + 10
+  }
+}`,
+
+  'Background music': `// Import a sound in the Sounds panel, then use its name here.
+function start(self, game) {
+  game.sound.music('my-song', { volume: 0.4 })
+}`,
+
+  'Spawner': `// Drops a bouncy ball every second.
+function update(self, game, dt) {
+  self.wait = (self.wait || 0) - dt
+  if (self.wait > 0) return
+  self.wait = 1
+  game.spawn({
+    x: self.x + Math.random() * self.w, y: self.y, w: 16, h: 16,
+    color: '#ff9340', body: 'dynamic', bounce: 0.7,
+    behaviors: [{ type: 'collectible' }],
+  })
+}`,
+
+  'Animate when moving': `// For a sprite sheet: set Frames in the Inspector and fps to 0, then pick frames here.
+function update(self, game, dt) {
+  const moving = Math.abs(self.vx || 0) > 5
+  self.frame = moving ? 1 + Math.floor(game.time * 10) % (self.frames - 1) : 0
+}`,
+}
+
+// Shown next to scripts as a reminder of what is available.
+export const quickReference = `self.x, y, w, h, angle, color, text
+self.vx, vy        velocity (px/s)
+self.grounded      standing on something
+self.touches(tag)  touching object or null
+self.frame         sprite sheet frame
+self.clicked()     clicked this frame (buttons)
+
+game.input.down('KeyA') / pressed('Space')
+game.input.mouse.x / y / down / clicked
+game.sound.play('jump', { volume, pitch })
+game.sound.music('name')
+game.find(tag) / findAll(tag) / byName(n)
+game.spawn({...}) / destroy(obj)
+game.attach(child, parent) / detach(child)
+game.vars  game.camera  game.world.gravity
+game.restart()`

@@ -1,0 +1,24 @@
+.topbar { display: flex; align-items: center; gap: 10px; }
+.topbar button { padding: 6px 14px; border: 0; border-radius: 4px; background: #3a5677; color: #fff; cursor: pointer; }
+.topbar button:disabled { opacity: 0.4; cursor: default; }
+.row input, .row select { width: 150px; padding: 4px 6px; border: 1px solid #3b4350; border-radius: 4px; background: #222730; color: inherit; }
+.object { touch-action: none; }
+
+.script { display: grid; gap: 6px; margin-top: 10px; }
+.script textarea { width: 100%; height: 160px; padding: 8px; border: 1px solid #3b4350; border-radius: 4px; background: #222730; color: inherit; font: 12px monospace; }
+.error { color: #ff8080; }
+
+.editor { grid-template-rows: 48px 1fr 110px; }
+.editor > aside { grid-row: 2 / 4; }
+.editor > aside:last-of-type { grid-column: 3; }
+.viewport { grid-column: 2; grid-row: 2; }
+.output { grid-column: 2; grid-row: 3; }
+.output p { margin: 0 0 4px; color: #929cab; }
+.output .error { color: #ff8080; }
+.topbar { background: #2b313b; border-radius: 4px; padding: 0 10px; align-self: stretch; }
+.topbar span { margin-right: auto; }
+.topbar .play { background: #3f9d5a; min-width: 90px; font-weight: 700; }
+.topbar .stop { background: #c0504d; }
+.item i { display: inline-block; width: 10px; height: 10px; margin-right: 8px; border-radius: 2px; }
+.panel h3 { margin: 16px 0 6px; padding: 5px; background: #222730; font-size: 12px; text-align: center; }
+.stage { background: linear-gradient(#8ec5eb, #d6efff); margin: auto; }
