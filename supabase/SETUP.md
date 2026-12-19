@@ -40,7 +40,9 @@ This makes the `projects` table, a private `project-assets` bucket for images an
    **Client secret**, and click **Save**.
 2. Open **Authentication > URL Configuration**:
    - **Site URL**: `http://localhost:5173` (change it to your real site when you publish)
-   - **Redirect URLs**: add `http://localhost:5173/**` (and later `https://my-site.com/**`)
+   - **Redirect URLs**: add both `http://localhost:5173` and `http://localhost:5173/**` (and later the same two for
+     your real site, e.g. `https://my-site.com` and `https://my-site.com/**`). After signing in, Google comes back to
+     the site's address with no path, so the first one is needed.
 
 ## 5. Connect the editor
 

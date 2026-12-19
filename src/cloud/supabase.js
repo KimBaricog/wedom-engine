@@ -16,11 +16,16 @@ export const supabase = cloudConfigured
 const BUCKET = 'project-assets'
 const PAGE = 1000
 
-/** Leaves for Google's sign-in page, which comes back to this page signed in. */
+/**
+ * Leaves for Google's sign-in page, which comes back to this site signed in. The address it comes back to must be
+ * in Supabase's Redirect URLs (Authentication → URL Configuration): just the origin, e.g. http://localhost:5173,
+ * or origin + path when the site is in a sub-folder (e.g. GitHub Pages).
+ */
 export function signInWithGoogle() {
+  const path = window.location.pathname
   return supabase.auth.signInWithOAuth({
     provider: 'google',
-    options: { redirectTo: window.location.origin + window.location.pathname },
+    options: { redirectTo: path === '/' ? window.location.origin : window.location.origin + path },
   })
 }
 
