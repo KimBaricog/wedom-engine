@@ -19,9 +19,13 @@ const depth = (a, b, axis) => {
   return Math.min(a[pos] + a[size] - b[pos], b[pos] + b[size] - a[pos])
 }
 
-// Pinned (HUD) objects live on the screen, not in the world, so they never collide.
-const isBody = (o) => !o.dead && !o.pinned && o.body && o.body !== 'none'
-const isSolid = (o) => isBody(o) && !o.sensor
+// Pinned (HUD) objects live on the screen, not in the world, so they never collide. Neither do items put away in
+// an inventory (stored).
+const isBody = (o) => !o.dead && !o.pinned && !o.stored && o.body && o.body !== 'none'
+// Something carried by a moving character (a held sword, a hat) follows them instead of moving by itself, and
+// does not block anything: otherwise it would shove its own holder. It still reports what it touches.
+const carried = (o) => !!o.attach && o.attach.to?.body === 'dynamic'
+const isSolid = (o) => isBody(o) && !o.sensor && !carried(o)
 
 // Called before scripts run, so physics can tell how far a script moved an object this step.
 export function rememberPositions(objects) {
@@ -56,13 +60,13 @@ export function stepPhysics(objects, world, dt) {
 
   // Kinematic bodies first, so dynamic bodies react to where platforms are now.
   for (const o of bodies) {
-    if (o.body !== 'kinematic') continue
+    if (o.body !== 'kinematic' || carried(o)) continue
     o.x += (o.vx || 0) * dt
     o.y += (o.vy || 0) * dt
   }
 
   for (const o of bodies) {
-    if (o.body !== 'dynamic') continue
+    if (o.body !== 'dynamic' || carried(o)) continue
     o.vx ||= 0
     o.vy ||= 0
 

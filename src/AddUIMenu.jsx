@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { ChevronDown, Hash, MousePointerClick, PanelTop, Play, RectangleHorizontal, Type } from 'lucide-react'
+import { Backpack, ChevronDown, Hash, Map as MapIcon, MousePointerClick, PanelTop, Play, RectangleHorizontal, Type } from 'lucide-react'
 import { HEIGHT, WIDTH } from './engine/renderer.js'
 import { newObject } from './project.js'
 
@@ -48,6 +48,27 @@ const UI_ITEMS = [
     make: () => newObject({
       name: 'Score display', pinned: true, x: 20, y: 16, w: 220, h: 32, color: '#ffffff',
       text: 'Score: {score}', fontSize: 22, bold: true, align: 'left',
+    }),
+  },
+  {
+    key: 'minimap', label: 'Mini map', hint: 'A small map in the corner: tag objects "map" to show them, the player is a dot', icon: MapIcon,
+    make: () => newObject({
+      name: 'Mini map', pinned: true, x: WIDTH - 216, y: 16, w: 200, h: 130, color: '#ffffff', opacity: 0.9,
+      background: '#0d1220', border: '#56607a', borderWidth: 2, radius: 10, minimap: true,
+    }),
+  },
+  {
+    key: 'fullmap', label: 'Full map (press M)', hint: 'A big map that opens and closes with M', icon: MapIcon,
+    make: () => newObject({
+      name: 'Full map', pinned: true, hidden: true, x: centerX(640), y: 60, w: 640, h: 420, color: '#ffffff', opacity: 0.95,
+      background: '#0d1220', border: '#8b95a7', borderWidth: 3, radius: 16, minimap: true, mapKey: 'KeyM',
+    }),
+  },
+  {
+    key: 'inventory', label: 'Inventory bar', hint: 'Shows the slots of the player\'s inventory (Inventory preset) and the item in hand', icon: Backpack,
+    make: () => newObject({
+      name: 'Inventory bar', pinned: true, x: centerX(320), y: HEIGHT - 84, w: 320, h: 68, color: '#ffffff', opacity: 0.92,
+      background: '#0d1220', border: '#56607a', borderWidth: 2, radius: 12, inventoryBar: true, inventoryOf: 'player', selectColor: '#ffd166',
     }),
   },
   {

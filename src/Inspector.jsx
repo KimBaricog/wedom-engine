@@ -10,6 +10,8 @@ import {
 import { CHARACTERS, characterFor, characterURL } from './engine/characters.js'
 import { animKey, sheetOf } from './engine/sheets.js'
 import { LIGHT_DEFAULTS } from './engine/lighting.js'
+import { MAP_DEFAULTS, MAP_KEYS, mapAreas, tagList } from './engine/minimap.js'
+import { barOwner, barSlots } from './engine/inventory.js'
 
 const PIVOTS = [0, 0.5, 1]
 
@@ -310,6 +312,67 @@ export default function Inspector({ object, selection = [], objects, folders = [
           <p className="hint">Frames: how many equal frames sit side by side in the image (sprite sheet). fps 0 lets a script pick <code>self.frame</code>.</p>
         </>
       )}
+
+      {object.minimap && (() => {
+        const opt = (key) => object[key] ?? MAP_DEFAULTS[key]
+        const { list, fallback } = mapAreas(object, objects)
+        const tags = tagList(opt('mapTags'))
+        return (
+          <>
+            <h3>Map</h3>
+            <Field label="area tags" value={opt('mapTags')} list="tag-names" onChange={(v) => set({ mapTags: v })}
+              title="Objects with these tags are drawn on the map. Several: separate them with commas" />
+            <Field label="marker tags" value={opt('markerTags')} list="tag-names" onChange={(v) => set({ markerTags: v })}
+              title="Objects with these tags are dots that move on the map, like the player. Several: separate with commas" />
+            <Field label="show view" type="checkbox" value={opt('showView')} onChange={(v) => set({ showView: v })}
+              title="Outline the part of the level the game screen shows" />
+            <Field label="reveal as you explore" type="checkbox" value={opt('reveal')} onChange={(v) => set({ reveal: v })}
+              title="Areas appear on the map only once the player has been near them" />
+            {opt('reveal') && (
+              <Field label="reveal distance" type="number" min={0} step={50} value={opt('revealDistance')} onChange={(v) => set({ revealDistance: Math.max(0, v) })} />
+            )}
+            <label className="row"><span>open with key</span>
+              <select value={opt('mapKey')} onChange={(e) => set({ mapKey: e.target.value })}>
+                {MAP_KEYS.map((k) => <option key={k} value={k}>{k === 'none' ? 'Always shown' : k}</option>)}
+              </select>
+            </label>
+            <p className="hint">
+              {fallback
+                ? <>No object has the tag {tags.map((t, i) => <span key={t}>{i ? ' or ' : ''}<b>{t}</b></span>)} yet, so the map shows floors and walls (static bodies). Give a tag to the objects or areas you want on the map.</>
+                : <>Shows {list.length} object{list.length === 1 ? '' : 's'} tagged {tags.map((t, i) => <span key={t}>{i ? ', ' : ''}<b>{t}</b></span>)}.</>}
+              {' '}For a room or region with no object, add a box with opacity 0 covering it and tag it.
+              {opt('mapKey') !== 'none' && <> Press {opt('mapKey').replace(/^Key/, '')} in the game to open and close it{object.hidden ? '; it starts closed (hidden at start)' : ''}.</>}
+            </p>
+          </>
+        )
+      })()}
+
+      {object.inventoryBar && (() => {
+        const owner = barOwner(object, objects)
+        const who = object.inventoryOf ?? 'player'
+        const { items } = barSlots(object, objects)
+        const starts = items.filter(Boolean).length
+        // Someone to give the Inventory preset to: the first object with the tag (or name) the bar asks for.
+        const candidate = !owner && objects.find((o) => !o.pinned && (o.tag === who || o.name === who))
+        const give = () => onChange(candidate.id, { behaviors: [...(candidate.behaviors || []), { type: 'inventory' }] })
+        return (
+          <>
+            <h3>Inventory bar</h3>
+            <Field label="show inventory of" value={who} list="tag-names" onChange={(v) => set({ inventoryOf: v })}
+              title="The tag or name of the character whose inventory this shows (it needs the Inventory preset)" />
+            <Field label="selected color" type="color" value={object.selectColor || '#ffd166'} onChange={(v) => set({ selectColor: v })}
+              title="Outline of the slot whose item is in the hand" />
+            <p className="hint">
+              {owner
+                ? <>Shows the {items.length} slots of <b>{owner.name}</b>{owner.tag !== who && owner.name !== who ? <> (nothing called {who} has an inventory)</> : null}.
+                  {' '}{starts ? <>It starts with {starts} item{starts === 1 ? '' : 's'} (attached to {owner.name} in the scene).</> : <>It starts empty: items with the Pick up preset go in when touched.</>}
+                  {' '}Change the number of slots and the keys in {owner.name}'s Inventory preset.</>
+                : <>Nothing has the Inventory preset yet, so the bar stays empty.
+                  {candidate && <> <button className="link" onClick={give}>Give {candidate.name} an inventory</button>.</>}</>}
+            </p>
+          </>
+        )
+      })()}
 
       <h3>Light</h3>
       <Field label="light radius" type="number" min={0} step={10} value={object.light || 0} onChange={(v) => set({ light: Math.max(0, v) })}

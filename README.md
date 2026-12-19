@@ -2,6 +2,9 @@
 
 A small browser-based 2D game engine and editor (React + Pixi.js).
 
+The editor is for computers (keyboard and mouse): on phones and tablets it shows a notice instead
+(`src/device.js`). Games exported from it still play on phones.
+
 ```
 npm install
 npm run dev
@@ -14,6 +17,10 @@ npm run dev
 - **Pixel editor and animation**: draw characters, weapons and items, with named animations (`idle`, `walk`, `jump`...)
   that switch by themselves as the object moves, and held weapons that swing. See [docs/ANIMATION.md](docs/ANIMATION.md).
 - **Lighting**: make the world dark, give objects lights (radius, color, flicker) and glows. See [docs/LIGHTING.md](docs/LIGHTING.md).
+- **Maps**: a mini map or a full map (opened with a key) that shows tagged areas, the player and what is on screen,
+  optionally revealed as you explore. See [docs/MAP.md](docs/MAP.md).
+- **Inventory**: characters carry several items, hold one in the hand and switch with 1-9 or E; an inventory bar shows
+  the slots. See [docs/INVENTORY.md](docs/INVENTORY.md).
 - **Sound**: built-in retro effects (`jump`, `coin`, `hit`, `shoot`, `explosion`, `powerup`, `blip`, `lose`) plus imported sound files.
   `game.sound.play('name', { volume, pitch })`, `game.sound.music('name')`.
 - **Physics**: box collisions with `static`, `kinematic` and `dynamic` bodies, gravity, bounce, friction,
@@ -50,10 +57,13 @@ function onCollide(self, other, game) {}     // when a physics contact begins
 - `src/engine/physics.js`: collision and bodies
 - `src/engine/audio.js`: Web Audio sound effects and files
 - `src/engine/renderer.js`: Pixi drawing, textures, tiling, sprite sheets
+- `src/engine/minimap.js`: maps (see [docs/MAP.md](docs/MAP.md))
+- `src/device.js`, `src/MobileNotice.jsx`: phones and tablets get a notice instead of the editor
+- `src/engine/inventory.js`: inventories and the inventory bar (see [docs/INVENTORY.md](docs/INVENTORY.md))
 - `src/engine/lighting.js`: darkness, lights and glows (see [docs/LIGHTING.md](docs/LIGHTING.md))
 - `src/engine/sheets.js`: named animations of drawings (see [docs/ANIMATION.md](docs/ANIMATION.md))
 - `src/PixelEditor.jsx`, `src/pixels.js`: the pixel editor and how drawings are saved
-- `docs/`: guides; `docs/ANIMATION.md` and `docs/LIGHTING.md` are also shown on the in-app Docs page
+- `docs/`: guides; `docs/ANIMATION.md`, `docs/LIGHTING.md` and `docs/MAP.md` are also shown on the in-app Docs page
 - `src/engine/behaviors.js`: preset scripts (add new presets here)
 - `src/engine/runtime.js`: runs scripts, presets and physics each step
 - `src/engine/templates.js`: custom-script starting points

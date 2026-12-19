@@ -167,7 +167,8 @@ function start(self, game) {
 
 **Items to find:** instead of attaching the item, leave it in the level and give it **Pick up (held item)** as well as Swing
 weapon. Touching it puts it in the hand of whatever touched it (tag `player` by default). `handX` and `handY` say where the
-hand is: from the middle of the holder to the item's pivot, as if facing right. Press Q to drop it at the holder's feet.
+hand is: from the middle of the holder to the item's pivot, as if facing right. Press Q to drop it in front of the holder. To carry
+several items and switch between them, give the player the **Inventory** preset (see **Inventory** in the Docs).
 
 ## Built-in characters
 

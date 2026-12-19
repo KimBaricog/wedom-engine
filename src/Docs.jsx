@@ -3,6 +3,8 @@ import { C, Code, Note, Table } from './DocBlocks.jsx'
 import Markdown from './Markdown.jsx'
 import animationDoc from '../docs/ANIMATION.md?raw'
 import lightingDoc from '../docs/LIGHTING.md?raw'
+import mapDoc from '../docs/MAP.md?raw'
+import inventoryDoc from '../docs/INVENTORY.md?raw'
 import { behaviors } from './engine/behaviors.js'
 import { BUILTIN_SOUNDS } from './engine/audio.js'
 import { WIDTH, HEIGHT } from './engine/renderer.js'
@@ -237,6 +239,16 @@ function update(self, game) {
     id: 'lighting', title: 'Lighting',
     // The same text as docs/LIGHTING.md in the repository: edit that file to change both.
     body: <Markdown source={lightingDoc} />,
+  },
+  {
+    id: 'maps', title: 'Maps',
+    // The same text as docs/MAP.md in the repository: edit that file to change both.
+    body: <Markdown source={mapDoc} />,
+  },
+  {
+    id: 'inventory', title: 'Inventory',
+    // The same text as docs/INVENTORY.md in the repository: edit that file to change both.
+    body: <Markdown source={inventoryDoc} />,
   },
   {
     id: 'physics', title: 'Physics',

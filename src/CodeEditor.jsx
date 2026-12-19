@@ -16,7 +16,7 @@ const SELF = [
   ['grounded', 'property', 'standing on something'], ['ground', 'property', 'the object stood on'],
   ['body', 'property', "'none' | 'static' | 'kinematic' | 'dynamic'"], ['gravityScale', 'property'],
   ['bounce', 'property'], ['friction', 'property'], ['sensor', 'property'],
-  ['frame', 'property', 'sprite sheet frame'], ['frames', 'property'], ['animation', 'property', "drawing's animation: 'auto' or a name"], ['anim', 'property', 'animation playing now'], ['play', 'method', "(name) play a drawing's animation once"], ['light', 'property', 'light radius in px (0: none)'], ['lightColor', 'property', "'#rrggbb'"], ['lightBrightness', 'property', '0..1'], ['glow', 'property', 'halo 0..1'], ['flicker', 'property', 'light wavers like a flame'], ['swinging', 'property', 'Swing weapon is mid-swing'], ['hp', 'property', 'hit points (Swing weapon)'], ['fps', 'property'], ['flipX', 'property'],
+  ['frame', 'property', 'sprite sheet frame'], ['frames', 'property'], ['animation', 'property', "drawing's animation: 'auto' or a name"], ['anim', 'property', 'animation playing now'], ['play', 'method', "(name) play a drawing's animation once"], ['light', 'property', 'light radius in px (0: none)'], ['lightColor', 'property', "'#rrggbb'"], ['lightBrightness', 'property', '0..1'], ['glow', 'property', 'halo 0..1'], ['flicker', 'property', 'light wavers like a flame'], ['mapSeen', 'property', 'shown on maps that reveal as you explore'], ['mapTags', 'property', 'map: tags drawn as areas'], ['markerTags', 'property', 'map: tags drawn as dots'], ['swinging', 'property', 'Swing weapon is mid-swing'], ['hp', 'property', 'hit points (Swing weapon)'], ['inventory', 'namespace', 'items carried (Inventory preset)'], ['stored', 'property', 'put away in an inventory'], ['fps', 'property'], ['flipX', 'property'],
   ['look', 'property', "'auto' | 'box' | 'hero' | 'slime' | 'bat'"],
   ['hidden', 'property'], ['pinned', 'property', 'on the screen (HUD), not in the world'],
   ['parent', 'property', 'id of the object it follows'], ['parentRotate', 'property', 'also turns with the parent'],
@@ -47,11 +47,18 @@ const API = {
     ['music', 'method', '(name, { volume }) loop background music'], ['stopAll', 'method', '()'],
   ],
   'game.camera': [['x', 'property'], ['y', 'property']],
+  'self.inventory': [
+    ['held', 'property', 'item in the hand, or null'], ['items', 'property', 'one per slot, null when empty'], ['selected', 'property', 'slot in use, 0 is the first'],
+    ['size', 'property', 'number of slots'], ['full', 'property', 'every slot taken'], ['add', 'method', '(item) → false when full'],
+    ['select', 'method', '(slot) hold the item in a slot, 0 is the first'], ['next', 'method', '(step = 1) next slot'],
+    ['drop', 'method', '(item = held) put it down'], ['remove', 'method', '(item or name = held) use it up'],
+    ['has', 'method', '(name or tag) → true / false'], ['count', 'method', '(name or tag) → how many'], ['find', 'method', '(name or tag) → item or null'],
+  ],
   'game.world': [['gravity', 'property', 'px/s²'], ['darkness', 'property', '0 (day) .. 1 (pitch dark)'], ['darkColor', 'property', "'#rrggbb' color of the dark"]],
 }
 
 function apiCompletions(context) {
-  const m = context.matchBefore(/\b(?:self|other|game(?:\.input(?:\.mouse)?|\.sound|\.camera|\.world)?)\.\w*$/)
+  const m = context.matchBefore(/\b(?:self\.inventory|self|other|game(?:\.input(?:\.mouse)?|\.sound|\.camera|\.world)?)\.\w*$/)
   if (!m) return null
   const dot = m.text.lastIndexOf('.')
   const list = API[m.text.slice(0, dot)]

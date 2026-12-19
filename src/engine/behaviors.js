@@ -11,7 +11,8 @@
 //
 // Option naming: names ending in "Sound" get a sound picker, "Tag" a tag picker, "Object" an object picker.
 // `choices` lists the allowed values of an option, shown as a drop-down.
-import { pivotPoint, pivotX } from './pivot.js'
+import { pivotPoint } from './pivot.js'
+import { DROP_KEYS, INVENTORY_DEFAULTS, SWITCH_KEYS, canPickUp, createInventory, holdInHand, inventoryKeys, putDown } from './inventory.js'
 
 const approach = (value, target, amount) =>
   value < target ? Math.min(value + amount, target) : Math.max(value - amount, target)
@@ -239,34 +240,48 @@ export const behaviors = {
 
   pickup: {
     label: 'Pick up (held item)',
-    description: 'An item lying in the world: touching it puts it in the hand of the one who touched it, where it follows them and turns with them. Press the drop key to put it down. Pair with Swing weapon.',
+    description: 'An item lying in the world. Touching it puts it in the hand of the one who touched it, where it follows them and turns with them. If they have the Inventory preset it goes into a free slot instead (and stays on the ground when every slot is full). Press the drop key to put it down. Pair with Swing weapon.',
     options: { byTag: 'player', handX: 12, handY: 4, dropKey: 'KeyQ', pickSound: 'powerup' },
     choices: { dropKey: ['KeyQ', 'KeyG', 'KeyE', 'KeyR', 'none'] },
-    update(self, game, dt, o, s) {
-      s.wait = Math.max(0, (s.wait || 0) - dt)
+    start(self, game, o) {
+      self.hand = { x: o.handX, y: o.handY } // where an inventory holds it too
+    },
+    update(self, game, dt, o) {
+      self.hand = { x: o.handX, y: o.handY }
       if (self.parent) {
-        if (o.dropKey !== 'none' && game.input.pressed(o.dropKey)) {
-          const holder = self.attach?.to
-          game.detach(self)
-          // Put down at the holder's feet, lying flat.
-          self.angle = 0
-          if (holder) self.y = holder.y + holder.h - self.h
-          s.wait = 0.6 // so it is not picked up again at once
-        }
+        const holder = self.attach?.to
+        if (holder?.inventory) return // the inventory's own keys drop it
+        if (o.dropKey !== 'none' && game.input.pressed(o.dropKey)) putDown(self, holder, game)
         return
       }
-      const holder = s.wait > 0 ? null : self.touches(o.byTag)
+      // Just dropped: not picked up again by the same one at once (see canPickUp).
+      canPickUp(self, null, game) // forgets who dropped it once they have stepped off
+      const holder = self.touching().find((b) => b.tag === o.byTag && canPickUp(self, b, game))
       if (!holder) return
-      // handX, handY: from the holder's middle to the item's pivot, as when facing right.
-      const face = holder.flipX ? -1 : 1
-      self.flipX = holder.flipX
-      self.angle = 0
-      const c = center(holder)
-      self.x = c.x + o.handX * face - self.w * pivotX(self)
-      self.y = c.y + o.handY - self.h * (self.pivotY ?? 0.5)
-      self.vx = self.vy = 0
-      game.attach(self, holder)
+      if (holder.inventory) {
+        if (!holder.inventory.add(self)) return // full
+      } else holdInHand(self, holder, game)
       game.sound.play(o.pickSound)
+    },
+  },
+
+  inventory: {
+    label: 'Inventory (carry items)',
+    description: 'Lets this character carry several items and hold one of them. Items with the Pick up preset go into a free slot when touched. The item in the selected slot is held in the hand, the others are put away. Keys 1 to 9 pick a slot, the switch key goes to the next one, the drop key puts the held item down. Items attached to this object in the scene are in the inventory from the start. Show it on screen with UI → Inventory bar. Scripts: self.inventory (see Docs → Inventory).',
+    options: { ...INVENTORY_DEFAULTS },
+    choices: { switchKey: SWITCH_KEYS, dropKey: DROP_KEYS },
+    start(self, game, o) {
+      self.inventory = createInventory(self, game, o)
+    },
+    update(self, game, dt, o, s) {
+      if (!s.ready) {
+        // What it starts with: items attached to it in the scene. (They exist by now; the first step comes after every start.)
+        s.ready = true
+        for (const item of game.objects) {
+          if (item.hand && item.attach?.to === self && !item.dead) self.inventory.add(item)
+        }
+      }
+      inventoryKeys(self.inventory, game, o)
     },
   },
 

@@ -4,6 +4,7 @@ import { behaviors, behaviorOptions } from './behaviors.js'
 import { rememberPositions, stepPhysics } from './physics.js'
 import { animationFrame, animKey, currentAnimation } from './sheets.js'
 import { pivotPoint, pivotX } from './pivot.js'
+import { updateMaps } from './minimap.js'
 
 // Text like "Score: {score}" shows game.vars.score, kept up to date while the game runs.
 const VAR = /\{(\w+)\}/g
@@ -86,7 +87,8 @@ export function createGame(project, sound) {
     o.prevX = o.x
     o.prevY = o.y
     // Overlapping, or blocked by it in physics (solid bodies never overlap, they only press together).
-    const touchingObj = (b) => b !== o && !b.dead && (overlap(o, b) || o.contacts.includes(b))
+    // Items put away in an inventory (stored) touch nothing.
+    const touchingObj = (b) => b !== o && !b.dead && !b.stored && !o.stored && (overlap(o, b) || o.contacts.includes(b))
     o.touches = (tag) => game.objects.find((b) => b.tag === tag && touchingObj(b))
     o.touching = () => game.objects.filter(touchingObj)
     // Play a drawing's animation once from the start, then go back to the usual one (`animation`).
@@ -300,7 +302,8 @@ export function createGame(project, sound) {
     if (!paused) game.time += dt
 
     for (const o of [...game.objects]) {
-      if (o.dead || (paused && !o.pinned)) continue
+      // Items put away in an inventory wait there: their presets and script run again once they are held.
+      if (o.dead || o.stored || (paused && !o.pinned)) continue
       for (const r of o.runs) {
         try { r.preset.update?.(o, game, dt, r.options, r.state) } catch (err) { report(o, err) }
       }
@@ -312,6 +315,7 @@ export function createGame(project, sound) {
     if (!paused) simulate(dt)
 
     game.objects = game.objects.filter((o) => !o.dead)
+    updateMaps(game.objects, (k) => hits.has(k)) // map keys, and areas seen for maps that reveal as you explore
     updateTexts()
     hits.clear()
     mouse.clicked = false

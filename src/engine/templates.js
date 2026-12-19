@@ -88,6 +88,26 @@ function update(self, game, dt) {
   self.lightBrightness = Math.max(0, Math.min(1, (self.lightBrightness ?? 0) + (near ? 2 : -2) * dt))
 }`,
 
+  'Door that needs a key': `// On a door (static body). Opens when the player touches it carrying an item named Key, and uses the key up.
+// The player needs the Inventory preset; the key needs the Pick up preset.
+function update(self, game, dt) {
+  const player = self.touches('player')
+  if (!player?.inventory?.has('Key')) return
+  player.inventory.remove('Key')
+  game.sound.play('powerup')
+  game.destroy(self)
+}`,
+
+  'Drink a potion': `// On the player (with the Inventory preset). Press H while holding an item tagged potion: +1 hp, and it is gone.
+function update(self, game, dt) {
+  const held = self.inventory?.held
+  if (game.input.pressed('KeyH') && held?.tag === 'potion') {
+    self.hp = (self.hp ?? 3) + 1
+    self.inventory.remove(held)
+    game.sound.play('powerup')
+  }
+}`,
+
   'Attack animation on a key': `// For a drawing with an "attack" animation: plays it once, then back to walking and standing.
 function update(self, game, dt) {
   if (game.input.pressed('KeyX') && self.anim !== 'attack') {
@@ -106,6 +126,7 @@ self.frame         sprite sheet frame
 self.animation     drawing's animation: 'auto' or a name
 self.play('attack') play an animation once
 self.light, glow   light radius, halo 0..1
+self.inventory.held / has('Key') / drop()
 self.clicked()     clicked this frame (buttons)
 function onClick(self, game)  runs when clicked
 self.hidden        hide or show it

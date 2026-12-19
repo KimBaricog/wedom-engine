@@ -2,6 +2,8 @@ import { characterCanvas, characterFor, characterFrame } from './characters.js'
 import { animationFrame, currentAnimation, sheetOf } from './sheets.js'
 import { pivotPoint, pivotX, pivotY } from './pivot.js'
 import { createLighting, isLight } from './lighting.js'
+import { drawMinimap } from './minimap.js'
+import { barSlots, slotBoxes } from './inventory.js'
 import { Application, Container, Graphics, Rectangle, Sprite, Text, Texture, TilingSprite } from 'pixi.js'
 
 export const WIDTH = 880
@@ -150,6 +152,61 @@ export async function createRenderer({ host, onTextureReady, onResize } = {}) {
     if (o.border) g.stroke({ width: o.borderWidth ?? 2, color: o.border })
   }
 
+  // An item's picture for an inventory slot: the first frame of its idle (or chosen) animation, or its built-in
+  // character; null for a plain colored box.
+  function itemLook(o, assets) {
+    const asset = assets[o.image], sheet = sheetOf(asset?.pixel)
+    const count = sheet ? sheet.total : Math.max(1, Math.floor(o.frames || 1))
+    const index = sheet ? animationFrame(sheet, currentAnimation(o, sheet), 0) : 0
+    const texture = asset?.src ? frameTexture(asset.src, count, index, !!sheet) : null
+    if (texture) return texture
+    const kind = characterFor(o)
+    return kind ? characterTexture(kind, 0, o.color) : null
+  }
+
+  // An inventory bar (o.inventoryBar): a slot per item place, each with the item's picture and its number key;
+  // the selected slot is outlined in o.selectColor.
+  function drawInventoryBar(parts, bar, objects, ox, oy, assets) {
+    const { items, selected } = barSlots(bar, objects)
+    const boxes = slotBoxes(bar, items.length, ox, oy)
+    const g = parts.g.clear()
+    const pick = bar.selectColor || '#ffd166'
+    boxes.forEach((b, i) => {
+      const on = i === selected, r = Math.min(8, b.size / 5)
+      g.roundRect(b.x, b.y, b.size, b.size, r).fill({ color: 0xffffff, alpha: on ? 0.16 : 0.07 })
+        .stroke(on ? { width: 3, color: pick } : { width: 1.5, color: 0xffffff, alpha: 0.25 })
+
+      let icon = parts.icons[i]
+      if (!icon) {
+        parts.root.addChild((icon = parts.icons[i] = new Sprite()))
+        icon.anchor.set(0.5)
+      }
+      const item = items[i]
+      icon.visible = !!item
+      if (item) {
+        const look = itemLook(item, assets)
+        icon.texture = look || Texture.WHITE
+        icon.tint = look ? 0xffffff : item.color || '#ffffff'
+        const fit = (b.size * 0.72) / Math.max(1, item.w, item.h) // keeps the item's shape
+        icon.setSize(Math.max(1, item.w * fit), Math.max(1, item.h * fit))
+        icon.position.set(b.x + b.size / 2, b.y + b.size / 2)
+        icon.roundPixels = true
+      }
+
+      let num = parts.nums[i]
+      if (!num) {
+        parts.root.addChild((num = parts.nums[i] = new Text({ text: '', style: { fontSize: 11, fill: '#ffffff', fontWeight: 'bold' } })))
+        num.alpha = 0.75
+      }
+      num.visible = items.length <= 9
+      num.text = String(i + 1)
+      num.style.fontSize = Math.round(Math.max(8, Math.min(14, b.size * 0.22)))
+      num.position.set(b.x + 4, b.y + 2)
+    })
+    for (let i = items.length; i < parts.icons.length; i++) parts.icons[i].visible = false
+    for (let i = items.length; i < parts.nums.length; i++) parts.nums[i].visible = false
+  }
+
   function makeNode() {
     const node = {
       box: new Container(),
@@ -177,6 +234,10 @@ export async function createRenderer({ host, onTextureReady, onResize } = {}) {
   function draw(objects, { view = { x: 0, y: 0, zoom: 1 }, selectedId, selectedIds = [], marquee, assets = {}, editing = false, screenRect, world: settings = {}, lighting: darken = true } = {}) {
     const alive = new Set()
     const time = performance.now() / 1000
+    // The part of the world on the game screen (what a map outlines): the camera while playing, the frame while editing.
+    const shownArea = !editing && screenRect
+      ? { x: view.x + screenRect.x / view.zoom, y: view.y + screenRect.y / view.zoom, w: WIDTH, h: HEIGHT }
+      : { x: 0, y: 0, w: WIDTH, h: HEIGHT }
     const order = new Map([[world, 0], [hud, 0]])
     for (const o of objects) {
       alive.add(o.id)
@@ -214,6 +275,20 @@ export async function createRenderer({ host, onTextureReady, onResize } = {}) {
       node.tiles.visible = !o.text && !panel && tiled
       node.bg.visible = panel
       if (panel) drawPanel(node.bg, o, ox, oy)
+      if (o.minimap) {
+        if (!node.map) node.box.addChild((node.map = new Graphics()))
+        node.map.visible = true
+        drawMinimap(node.map, o, objects, { ox, oy, view: shownArea, editing, screen: { w: WIDTH, h: HEIGHT } })
+      } else if (node.map) node.map.visible = false
+      if (o.inventoryBar) {
+        if (!node.inv) {
+          node.inv = { root: new Container(), g: new Graphics(), icons: [], nums: [] }
+          node.inv.root.addChild(node.inv.g)
+          node.box.addChild(node.inv.root)
+        }
+        node.inv.root.visible = true
+        drawInventoryBar(node.inv, o, objects, ox, oy, assets)
+      } else if (node.inv) node.inv.root.visible = false
 
       if (o.text) {
         const label = node.label, style = label.style
