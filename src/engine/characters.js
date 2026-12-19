@@ -1,6 +1,6 @@
 // Built-in pixel-art characters, drawn in code so no image files are needed.
 // An object with no image shows one of these when its tag is "player" (hero) or "enemy" (slime),
-// or when its `look` is set to a character in the Inspector. The object's color tints the character.
+// or when its `look` is set to a character in the Inspector (hero, heroine, knight, ninja, robot, slime, frog, bat, ghost). The object's color tints the character.
 
 const OUTLINE = '#14161f'
 const SKIN = '#f2c49b'
@@ -37,43 +37,103 @@ function paint(width, height, draw) {
 
 // ---- The characters. Each faces right; flipX mirrors it. ---------------------------
 
+const STEEL = '#c9d1dc'
+const METAL = '#8a94a6'
+
+// Legs, body and arm shared by the people-shaped characters (16 x 22). Returns nothing: heads are drawn after.
+function body(part, frame, color, { legs = PANTS, shoes = SHOES, hands = SKIN, arm = color } = {}) {
+  // Legs: [x of back leg, x of front leg, leg height, lift of back leg]
+  const [back, front, legH, lift] = {
+    idle: [5, 9, 4, 0], blink: [5, 9, 4, 0],
+    walk0: [4, 10, 4, 0], walk1: [6, 8, 4, 1],
+    jump: [5, 9, 3, 1],
+  }[frame]
+  part(back, 16 - lift, 3, legH, legs)
+  part(back, 19 - lift - (4 - legH), 4, 2, shoes)
+  part(front, 16, 3, legH, legs)
+  part(front, 19 - (4 - legH), 4, 2, shoes)
+  // Body and a darker belt line.
+  part(4, 10, 8, 6, color)
+  part(4, 14, 8, 1, shade(color), false)
+  // Arm: raised while jumping.
+  if (frame === 'jump') {
+    part(10, 6, 2, 5, arm)
+    part(10, 5, 2, 2, hands)
+  } else {
+    part(10, 11, 2, 3, arm)
+    part(10, 14, 2, 2, hands)
+  }
+}
+
+// An eye looking right (a line when blinking).
+function eye(part, frame, x, y, white = WHITE) {
+  if (frame === 'blink') return part(x, y + 1, 2, 1, OUTLINE, false)
+  part(x, y, 2, 2, white, false)
+  part(x + 1, y, 1, 2, OUTLINE, false)
+}
+
 function hero(frame, color) {
-  const dark = shade(color)
   return paint(16, 22, (part) => {
-    // Legs: [x of back leg, x of front leg, leg height, lift of back leg]
-    const legs = {
-      idle: [5, 9, 4, 0], blink: [5, 9, 4, 0],
-      walk0: [4, 10, 4, 0], walk1: [6, 8, 4, 1],
-      jump: [5, 9, 3, 1],
-    }[frame]
-    const [back, front, legH, lift] = legs
-    part(back, 16 - lift, 3, legH, PANTS)
-    part(back, 19 - lift - (4 - legH), 4, 2, SHOES)
-    part(front, 16, 3, legH, PANTS)
-    part(front, 19 - (4 - legH), 4, 2, SHOES)
-    // Body and a darker belt line.
-    part(4, 10, 8, 6, color)
-    part(4, 14, 8, 1, dark, false)
-    // Arm: raised while jumping.
-    if (frame === 'jump') {
-      part(10, 6, 2, 5, color)
-      part(10, 5, 2, 2, SKIN)
-    } else {
-      part(10, 11, 2, 3, color)
-      part(10, 14, 2, 2, SKIN)
-    }
-    // Head and hair.
+    body(part, frame, color)
     part(4, 2, 9, 8, SKIN)
     part(4, 1, 9, 3, HAIR)
     part(4, 1, 3, 6, HAIR)
-    // Eye (a line when blinking).
-    if (frame === 'blink') {
-      part(10, 6, 2, 1, OUTLINE, false)
-    } else {
-      part(10, 5, 2, 2, WHITE, false)
-      part(11, 5, 1, 2, OUTLINE, false)
-    }
+    eye(part, frame, 10, 5)
     part(9, 8, 2, 1, shade(SKIN, 0.75), false) // mouth
+  })
+}
+
+// A girl with a ponytail and a skirt-like tunic.
+function heroine(frame, color) {
+  const hair = '#c2552d'
+  return paint(16, 22, (part) => {
+    body(part, frame, color)
+    part(3, 13, 10, 3, color) // flared tunic
+    part(4, 2, 9, 8, SKIN)
+    part(4, 1, 9, 3, hair)
+    part(4, 1, 3, 7, hair)
+    part(1, 3, 3, 5, hair) // ponytail
+    eye(part, frame, 10, 5)
+    part(9, 8, 2, 1, '#d9826b', false)
+  })
+}
+
+// Armor in steel, with a plume and tabard in the object's color.
+function knight(frame, color) {
+  return paint(16, 22, (part) => {
+    body(part, frame, color, { legs: METAL, shoes: '#5b6475', hands: STEEL, arm: STEEL })
+    part(3, 3, 10, 7, STEEL) // helmet
+    part(3, 8, 10, 2, shade(STEEL, 0.8), false)
+    part(8, 5, 5, 1, OUTLINE, false) // visor slit
+    if (frame !== 'blink') part(10, 5, 1, 1, '#ffe066', false) // a glint behind the visor
+    part(5, 1, 5, 2, color) // plume
+    part(3, 1, 3, 2, color)
+  })
+}
+
+// A masked ninja; the suit takes the object's color.
+function ninja(frame, color) {
+  const dark = shade(color, 0.55)
+  return paint(16, 22, (part) => {
+    body(part, frame, color, { legs: dark, shoes: OUTLINE, hands: dark, arm: color })
+    part(4, 2, 9, 8, color) // hood
+    part(1, 4, 3, 1, '#d0524e'); part(0, 5, 2, 1, '#d0524e', false) // headband tails
+    part(4, 4, 9, 1, '#d0524e', false) // headband
+    part(7, 5, 6, 3, SKIN, false) // eye slot
+    eye(part, frame, 10, 5)
+  })
+}
+
+// A boxy robot: metal head with a screen face, body in the object's color.
+function robot(frame, color) {
+  return paint(16, 22, (part) => {
+    body(part, frame, color, { legs: METAL, shoes: '#4b5262', hands: METAL, arm: METAL })
+    part(3, 3, 11, 7, METAL) // head
+    part(5, 4, 8, 5, '#1b2130', false) // screen
+    if (frame === 'blink') part(9, 6, 3, 1, '#5ef2ff', false)
+    else { part(9, 5, 2, 2, '#5ef2ff', false); part(6, 5, 2, 2, '#5ef2ff', false) }
+    part(8, 1, 1, 2, OUTLINE, false) // antenna
+    part(7, 0, 3, 1, '#ff5e5e', false)
   })
 }
 
@@ -102,6 +162,23 @@ function slime(frame, color) {
   })
 }
 
+// A frog that crouches and hops.
+function frog(frame, color) {
+  const dark = shade(color), belly = '#f3e6b3'
+  const hop = frame === 'hop'
+  return paint(20, 16, (part) => {
+    const y = hop ? 2 : 4
+    if (hop) { part(1, 13, 5, 2, dark); part(13, 13, 5, 2, dark) } // legs stretched out
+    else { part(1, 12, 5, 3, dark); part(13, 12, 5, 3, dark) } // legs tucked in
+    part(2, y + 4, 16, 7, color) // body
+    part(5, y + 8, 10, 3, belly, false)
+    part(4, y, 5, 5, color); part(11, y, 5, 5, color) // eye bumps
+    part(5, y + 1, 3, 3, WHITE, false); part(12, y + 1, 3, 3, WHITE, false)
+    part(6, y + 2, 2, 2, OUTLINE, false); part(13, y + 2, 2, 2, OUTLINE, false)
+    part(7, y + 6, 9, 1, shade(color, 0.5), false) // mouth
+  })
+}
+
 function bat(frame, color) {
   const dark = shade(color)
   const up = frame === 'up'
@@ -126,16 +203,40 @@ function bat(frame, color) {
   })
 }
 
+// A floating ghost whose wavy hem ripples.
+function ghost(frame, color) {
+  const dark = shade(color, 0.8)
+  return paint(16, 17, (part) => {
+    part(4, 1, 8, 2, color)
+    part(2, 3, 12, 10, color)
+    // The hem: three tails, shifted between frames.
+    const tails = frame === 'a' ? [2, 7, 12] : [3, 8, 11]
+    for (const x of tails) part(x, 13, 2, 2, color)
+    part(2, 11, 12, 1, dark, false)
+    part(8, 5, 2, 3, OUTLINE, false) // eyes, looking right
+    part(11, 5, 2, 3, OUTLINE, false)
+    part(9, 10, 3, 1, OUTLINE, false) // mouth
+  })
+}
+
+// motion: how frames are picked. walker: idle, blink, walk and jump. blob: rests, then hops or squishes
+// when moving. flyer: flaps all the time. Characters are listed in the Inspector in this order.
 export const CHARACTERS = {
-  hero: { label: 'Hero', draw: hero, frames: ['idle', 'blink', 'walk0', 'walk1', 'jump'] },
-  slime: { label: 'Slime', draw: slime, frames: ['idle', 'squish'] },
-  bat: { label: 'Bat', draw: bat, frames: ['up', 'down'] },
+  hero: { label: 'Hero', draw: hero, motion: 'walker', frames: ['idle', 'blink', 'walk0', 'walk1', 'jump'] },
+  heroine: { label: 'Heroine', draw: heroine, motion: 'walker', frames: ['idle', 'blink', 'walk0', 'walk1', 'jump'] },
+  knight: { label: 'Knight', draw: knight, motion: 'walker', frames: ['idle', 'blink', 'walk0', 'walk1', 'jump'] },
+  ninja: { label: 'Ninja', draw: ninja, motion: 'walker', frames: ['idle', 'blink', 'walk0', 'walk1', 'jump'] },
+  robot: { label: 'Robot', draw: robot, motion: 'walker', frames: ['idle', 'blink', 'walk0', 'walk1', 'jump'] },
+  slime: { label: 'Slime', draw: slime, motion: 'blob', frames: ['idle', 'squish'] },
+  frog: { label: 'Frog', draw: frog, motion: 'blob', frames: ['sit', 'hop'] },
+  bat: { label: 'Bat', draw: bat, motion: 'flyer', flaps: 10, frames: ['up', 'down'] },
+  ghost: { label: 'Ghost', draw: ghost, motion: 'flyer', flaps: 3, frames: ['a', 'b'] },
 }
 
 // Which character an object shows, or null for a plain box.
 const BY_TAG = { player: 'hero', enemy: 'slime' }
 export function characterFor(o) {
-  if (o.image || o.text) return null
+  if (o.image || o.text || o.background || o.border) return null
   const look = o.look || 'auto'
   if (look === 'box') return null
   if (CHARACTERS[look]) return look
@@ -151,21 +252,23 @@ const phase = (id) => {
 
 /** The animation frame to show, from what the object is doing. time is in seconds. */
 export function characterFrame(kind, o, time, still = false) {
+  const c = CHARACTERS[kind]
+  const [rest, other] = c.frames
+  if (still) return rest
   const t = time + phase(o.id)
   const moving = Math.abs(o.vx || 0) > 15 || Math.abs(o.vy || 0) > 15
-  if (kind === 'hero') {
-    if (still) return 'idle'
+  if (c.motion === 'walker') {
     const falls = o.body === 'dynamic' && (o.gravityScale ?? 1) !== 0
     if (falls && o.grounded === false) return 'jump'
     if (Math.abs(o.vx || 0) > 15 || (!falls && moving)) return Math.floor(t * 8) % 2 ? 'walk1' : 'walk0'
     return t % 3.2 < 0.12 ? 'blink' : 'idle'
   }
-  if (kind === 'slime') {
-    if (still) return 'idle'
-    return Math.floor(t * (moving ? 6 : 2.5)) % 2 ? 'squish' : 'idle'
+  if (c.motion === 'blob') {
+    if (o.body === 'dynamic' && o.grounded === false) return other // in the air: hop pose
+    return Math.floor(t * (moving ? 6 : 2.5)) % 2 ? other : rest
   }
-  if (kind === 'bat') return still ? 'up' : Math.floor(t * 10) % 2 ? 'down' : 'up'
-  return CHARACTERS[kind].frames[0]
+  if (c.motion === 'flyer') return Math.floor(t * (c.flaps || 10)) % 2 ? other : rest
+  return rest
 }
 
 const canvases = new Map()

@@ -1,4 +1,7 @@
 import { characterCanvas, characterFor, characterFrame } from './characters.js'
+import { animationFrame, currentAnimation, sheetOf } from './sheets.js'
+import { pivotPoint, pivotX, pivotY } from './pivot.js'
+import { createLighting, isLight } from './lighting.js'
 import { Application, Container, Graphics, Rectangle, Sprite, Text, Texture, TilingSprite } from 'pixi.js'
 
 export const WIDTH = 880
@@ -25,34 +28,67 @@ export function handlesFor(o, zoom) {
  *   o.tile    repeat the image across the box instead of stretching it (tileScale sets its size)
  *   o.frames  number of equal frames side by side in the image (a sprite sheet strip)
  *   o.frame   which frame to show
+ *   Drawings from the pixel editor say their own frame count (asset.pixel); in the editor they show the
+ *   first frame of the animation the object would start with (see sheets.js).
  *   o.flipX   mirror horizontally
  *   o.pivotX / o.pivotY  the point it rotates around, 0..1 across the box (default 0.5, the center)
  *   o.pinned  drawn on the screen (HUD) instead of in the world, so the camera does not move it
+ * Text and UI (banners, buttons):
+ *   o.text, o.fontSize, o.bold, o.align ('left' | 'center' | 'right'); o.color is the text color
+ *   o.background  box color behind the text ('' for none), o.radius rounded corners, o.border outline color
+ *   o.button  lighter while the mouse is over it (o.hover), darker while pressed (o.pressed)
  * The canvas fills `host` and follows its size. onTextureReady and onResize tell the caller to redraw.
  *
  * A view says which part of the world is shown: { x, y } is the world point at the canvas top-left,
  * zoom is screen pixels per world pixel.
  */
+/** A '#rrggbb' color made lighter (amount > 0) or darker (amount < 0). */
+export function shade(hex, amount) {
+  const n = parseInt(String(hex).replace('#', '').padEnd(6, '0').slice(0, 6), 16)
+  if (Number.isNaN(n) || !amount) return hex
+  const mix = (c) => Math.round(amount > 0 ? c + (255 - c) * amount : c * (1 + amount))
+  const rgb = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map(mix)
+  return '#' + rgb.map((c) => c.toString(16).padStart(2, '0')).join('')
+}
+
 export async function createRenderer({ host, onTextureReady, onResize } = {}) {
   const app = new Application()
-  await app.init({ width: host.clientWidth || WIDTH, height: host.clientHeight || HEIGHT, background: '#1b2130', antialias: false })
+  // Draw at the screen's real pixel density (125%, 150%... display scaling, browser zoom). Otherwise the browser
+  // stretches the canvas to fit and every edge, pixel art most of all, comes out soft.
+  const density = () => window.devicePixelRatio || 1
+  await app.init({ width: host.clientWidth || WIDTH, height: host.clientHeight || HEIGHT, background: '#1b2130', antialias: false, resolution: density(), autoDensity: true })
   const grid = new Graphics() // behind objects, in world space
   const world = new Container()
   const hud = new Container() // pinned objects, in game-screen space, always above the world
   const overlay = new Graphics() // selection and game-screen frame, in world space
   const bars = new Graphics() // letterbox bars while playing, in canvas space
-  app.stage.addChild(grid, world, hud, overlay, bars)
+  const lighting = createLighting(app) // darkness over the world, glows above it; the HUD stays bright
+  app.stage.addChild(grid, world, lighting.layer, lighting.glows, hud, overlay, bars)
 
-  // Follow the size of the host element (panels can change it, not just the window).
-  const observer = new ResizeObserver(() => {
+  // Follow the size of the host element (panels can change it, not just the window), and the pixel density
+  // (browser zoom, or moving the window to another screen).
+  const fit = () => {
     const w = Math.max(1, Math.floor(host.clientWidth)), h = Math.max(1, Math.floor(host.clientHeight))
-    if (w === app.screen.width && h === app.screen.height) return
-    app.renderer.resize(w, h)
+    if (w === app.screen.width && h === app.screen.height && density() === app.renderer.resolution) return
+    app.renderer.resize(w, h, density())
     onResize?.()
-  })
+  }
+  const observer = new ResizeObserver(fit)
   observer.observe(host)
+  let densityQuery = null
+  const densityChanged = () => {
+    fit()
+    watchDensity()
+  }
+  function watchDensity() {
+    densityQuery?.removeEventListener('change', densityChanged)
+    densityQuery = window.matchMedia(`(resolution: ${density()}dppx)`)
+    densityQuery.addEventListener('change', densityChanged)
+  }
+  watchDensity()
   const nodes = new Map()
   const images = new Map() // src -> Texture | null while loading
+  const alwaysSharp = new Set() // srcs of drawings from the pixel editor: pixel art whatever the World setting says
   const frames = new Map() // "src|count|index" -> Texture
   const characters = new Map() // "kind|frame|color" -> Texture
   let pixelArt = true
@@ -71,14 +107,19 @@ export async function createRenderer({ host, onTextureReady, onResize } = {}) {
     return characters.get(key)
   }
 
-  function imageTexture(src) {
+  function imageTexture(src, sharp = false) {
     if (!src) return null
+    if (sharp && !alwaysSharp.has(src)) {
+      alwaysSharp.add(src)
+      const t = images.get(src)
+      if (t) t.source.scaleMode = 'nearest'
+    }
     if (!images.has(src)) {
       images.set(src, null)
       const img = new Image()
       img.onload = () => {
         const t = Texture.from(img)
-        t.source.scaleMode = scaleMode()
+        t.source.scaleMode = alwaysSharp.has(src) ? 'nearest' : scaleMode()
         images.set(src, t)
         onTextureReady?.()
       }
@@ -88,8 +129,8 @@ export async function createRenderer({ host, onTextureReady, onResize } = {}) {
     return images.get(src)
   }
 
-  function frameTexture(src, count, index) {
-    const base = imageTexture(src)
+  function frameTexture(src, count, index, sharp) {
+    const base = imageTexture(src, sharp)
     if (!base || count <= 1) return base
     const i = ((Math.floor(index) % count) + count) % count
     const key = `${src}|${count}|${i}`
@@ -100,27 +141,40 @@ export async function createRenderer({ host, onTextureReady, onResize } = {}) {
     return frames.get(key)
   }
 
+  // The box behind text: rounded corners, an outline, and a lighter or darker shade for buttons.
+  function drawPanel(g, o, ox, oy) {
+    const x = ox - o.w / 2, y = oy - o.h / 2
+    const r = Math.max(0, Math.min(o.radius ?? 0, o.w / 2, o.h / 2))
+    g.clear().roundRect(x, y, o.w, o.h, r)
+    if (o.background) g.fill(shade(o.background, o.pressed ? -0.18 : o.hover ? 0.14 : 0))
+    if (o.border) g.stroke({ width: o.borderWidth ?? 2, color: o.border })
+  }
+
   function makeNode() {
     const node = {
       box: new Container(),
       sprite: new Sprite(),
       tiles: new TilingSprite({ texture: Texture.WHITE }),
       label: new Text({ style: { fontSize: 20, fill: '#ffffff' } }),
+      bg: new Graphics(),
     }
     node.sprite.anchor.set(0.5)
     node.tiles.anchor.set(0.5)
     node.label.anchor.set(0.5)
-    node.box.addChild(node.sprite, node.tiles, node.label)
+    node.box.addChild(node.bg, node.sprite, node.tiles, node.label)
     return node
   }
 
   /**
    * view: { x, y, zoom } (see above)
    * editing: draw the grid, the game-screen frame and the selection
+   * selectedIds: everything selected (outlined); selectedId: the main one (handles, when it is the only one)
+   * marquee: { x, y, w, h } in world space, the box being dragged to select objects
    * assets: the project's image assets, { id: { src } }
    * screenRect: while playing, the canvas area the game fills; everything outside is covered
+   * world: darkness settings (see lighting.js); lighting: false hides the darkness (the editor's preview switch)
    */
-  function draw(objects, { view = { x: 0, y: 0, zoom: 1 }, selectedId, assets = {}, editing = false, screenRect } = {}) {
+  function draw(objects, { view = { x: 0, y: 0, zoom: 1 }, selectedId, selectedIds = [], marquee, assets = {}, editing = false, screenRect, world: settings = {}, lighting: darken = true } = {}) {
     const alive = new Set()
     const time = performance.now() / 1000
     const order = new Map([[world, 0], [hud, 0]])
@@ -135,31 +189,48 @@ export async function createRenderer({ host, onTextureReady, onResize } = {}) {
       if (layer.getChildIndex(node.box) !== index) layer.setChildIndex(node.box, Math.min(index, layer.children.length - 1))
 
       // The box is placed at its pivot (and rotates around it); the pictures are offset back to the box.
-      const px = o.pivotX ?? 0.5, py = o.pivotY ?? 0.5
+      const px = pivotX(o), py = pivotY(o) // mirrored when flipped (see pivot.js)
       node.box.position.set(o.x + o.w * px, o.y + o.h * py)
       const ox = o.w * (0.5 - px), oy = o.h * (0.5 - py)
       node.sprite.position.set(ox, oy)
       node.tiles.position.set(ox, oy)
-      node.label.position.set(ox, oy)
       node.box.angle = o.angle || 0
-      node.box.alpha = o.opacity ?? 1
-      node.box.visible = !o.hidden
+      // Hidden objects stay faintly visible in the editor, so they can still be found and changed.
+      node.box.alpha = (o.opacity ?? 1) * (o.hidden && editing ? 0.3 : 1)
+      node.box.visible = editing ? !o.editorHidden : !o.hidden // the Scene list eye hides it in the editor only
 
-      const src = assets[o.image]?.src
-      const frameCount = Math.max(1, Math.floor(o.frames || 1))
-      const texture = src ? frameTexture(src, frameCount, o.frame || 0) : null
+      const asset = assets[o.image]
+      const src = asset?.src
+      const sheet = sheetOf(asset?.pixel)
+      const frameCount = sheet ? sheet.total : Math.max(1, Math.floor(o.frames || 1))
+      const frameIndex = sheet && editing ? animationFrame(sheet, currentAnimation(o, sheet), 0) : o.frame || 0
+      const texture = src ? frameTexture(src, frameCount, frameIndex, !!sheet) : null
       const tiled = !!(o.tile && texture && frameCount === 1)
       const flip = o.flipX ? -1 : 1
 
+      const panel = !!(o.background || o.border)
       node.label.visible = !!o.text
-      node.sprite.visible = !o.text && !tiled
-      node.tiles.visible = !o.text && tiled
+      node.sprite.visible = !o.text && !panel && !tiled
+      node.tiles.visible = !o.text && !panel && tiled
+      node.bg.visible = panel
+      if (panel) drawPanel(node.bg, o, ox, oy)
 
       if (o.text) {
-        node.label.text = o.text
-        node.label.style.fill = o.color
-        node.label.style.fontSize = o.fontSize || 20
-        node.label.scale.x = flip
+        const label = node.label, style = label.style
+        const align = o.align || 'center'
+        const pad = panel ? Math.min(12, o.w / 4) : 0
+        label.text = String(o.text)
+        style.fill = o.color
+        style.fontSize = o.fontSize || 20
+        style.fontWeight = o.bold ? 'bold' : 'normal'
+        style.align = align
+        // Text in a banner or button wraps to fit inside it.
+        style.wordWrap = panel
+        style.wordWrapWidth = Math.max(1, o.w - pad * 2)
+        const ax = align === 'left' ? 0 : align === 'right' ? 1 : 0.5
+        label.anchor.set(ax, 0.5)
+        label.position.set(ox + (ax - 0.5) * (o.w - pad * 2), oy + (o.pressed ? 1 : 0))
+        label.scale.x = flip
       } else if (tiled) {
         node.tiles.texture = texture
         node.tiles.width = o.w
@@ -175,7 +246,7 @@ export async function createRenderer({ host, onTextureReady, onResize } = {}) {
         node.sprite.tint = look ? 0xffffff : o.color
         node.sprite.setSize(o.w, o.h)
         node.sprite.scale.x = Math.abs(node.sprite.scale.x) * flip
-        node.sprite.roundPixels = pixelArt
+        node.sprite.roundPixels = pixelArt || !!sheet
       }
     }
     for (const [id, node] of nodes) {
@@ -194,21 +265,45 @@ export async function createRenderer({ host, onTextureReady, onResize } = {}) {
     if (editing || !screenRect) hud.position.copyFrom(world.position)
     else hud.position.set(Math.round(screenRect.x), Math.round(screenRect.y))
 
+    // Lights and glows sit at each object's middle on the canvas (turned and pinned objects included).
+    const sources = []
+    for (const o of objects) {
+      const node = nodes.get(o.id)
+      if (!isLight(o) || !node?.box.visible) continue
+      const p = node.sprite.getGlobalPosition()
+      sources.push({ o, x: p.x, y: p.y })
+    }
+    lighting.update(sources, { zoom: z, world: settings, time, darken })
+
     grid.clear()
     overlay.clear()
     bars.clear()
     if (editing) {
       drawGrid(view)
       overlay.rect(0, 0, WIDTH, HEIGHT).stroke({ width: 2 / z, color: 0xffffff, alpha: 0.35 })
-      const s = objects.find((o) => o.id === selectedId)
+      const orange = 0xff9340
+      const many = selectedIds.length > 1
+      // Several selected: an outline on each, no handles (they move together).
+      if (many) {
+        const ids = new Set(selectedIds)
+        for (const o of objects) {
+          if (!ids.has(o.id)) continue
+          const gap = 3 / z // just outside the object, so it shows on any color
+          overlay.rect(o.x - gap, o.y - gap, o.w + gap * 2, o.h + gap * 2)
+            .stroke({ width: (o.id === selectedId ? 2.5 : 1.5) / z, color: o.locked ? 0x9aa4b5 : orange })
+        }
+      }
+      if (marquee) {
+        overlay.rect(marquee.x, marquee.y, marquee.w, marquee.h).fill({ color: 0x4c9bf5, alpha: 0.12 }).stroke({ width: 1 / z, color: 0x4c9bf5 })
+      }
+      const s = !many && objects.find((o) => o.id === selectedId)
       if (s?.locked) {
         // Locked: outline only, no handles.
         overlay.rect(s.x, s.y, s.w, s.h).stroke({ width: 2 / z, color: 0x9aa4b5, alpha: 0.8 })
       } else if (s) {
-        const orange = 0xff9340
         overlay.rect(s.x, s.y, s.w, s.h).stroke({ width: 2 / z, color: orange })
         // The pivot: a small ring where it rotates around.
-        const pivot = { x: s.x + s.w * (s.pivotX ?? 0.5), y: s.y + s.h * (s.pivotY ?? 0.5) }
+        const pivot = pivotPoint(s)
         overlay.circle(pivot.x, pivot.y, 4 / z).stroke({ width: 1.5 / z, color: 0x4c9bf5 })
           .moveTo(pivot.x - 7 / z, pivot.y).lineTo(pivot.x + 7 / z, pivot.y)
           .moveTo(pivot.x, pivot.y - 7 / z).lineTo(pivot.x, pivot.y + 7 / z).stroke({ width: 1 / z, color: 0x4c9bf5 })
@@ -248,7 +343,7 @@ export async function createRenderer({ host, onTextureReady, onResize } = {}) {
     if (background) app.renderer.background.color = background
     if (sharp !== undefined && sharp !== pixelArt) {
       pixelArt = sharp
-      for (const t of images.values()) if (t) t.source.scaleMode = scaleMode()
+      for (const [src, t] of images) if (t && !alwaysSharp.has(src)) t.source.scaleMode = scaleMode()
     }
   }
 
@@ -259,6 +354,8 @@ export async function createRenderer({ host, onTextureReady, onResize } = {}) {
     setWorld,
     destroy: () => {
       observer.disconnect()
+      lighting.destroy()
+      densityQuery?.removeEventListener('change', densityChanged)
       for (const t of frames.values()) t.destroy(false)
       for (const t of characters.values()) t.destroy(true)
       for (const t of images.values()) t?.destroy(true)

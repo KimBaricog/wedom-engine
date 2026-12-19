@@ -43,6 +43,14 @@ function update(self, game, dt) {
   }
 }`,
 
+  'Button click': `// For a button (Add UI > Button). Runs when it is clicked.
+function onClick(self, game) {
+  game.sound.play('blip')
+  game.vars.score = (game.vars.score || 0) + 1
+  const banner = game.byName('Banner')
+  if (banner) banner.hidden = !banner.hidden
+}`,
+
   'Background music': `// Import a sound in the Sounds panel, then use its name here.
 function start(self, game) {
   game.sound.music('my-song', { volume: 0.4 })
@@ -65,6 +73,28 @@ function update(self, game, dt) {
   const moving = Math.abs(self.vx || 0) > 5
   self.frame = moving ? 1 + Math.floor(game.time * 10) % (self.frames - 1) : 0
 }`,
+
+  'Day and night': `// Put this on any one object: the world slowly turns to night and back (a full day every 60 seconds).
+function update(self, game, dt) {
+  const day = (game.time / 60) * Math.PI * 2
+  game.world.darkness = 0.45 - 0.45 * Math.cos(day) // 0 at noon, 0.9 at midnight
+}`,
+
+  'Lamp that lights up near the player': `// Give this object a light radius in the Inspector. It fades in when the player comes close.
+function update(self, game, dt) {
+  const player = game.find('player')
+  if (!player) return
+  const near = Math.hypot(player.x - self.x, player.y - self.y) < 150
+  self.lightBrightness = Math.max(0, Math.min(1, (self.lightBrightness ?? 0) + (near ? 2 : -2) * dt))
+}`,
+
+  'Attack animation on a key': `// For a drawing with an "attack" animation: plays it once, then back to walking and standing.
+function update(self, game, dt) {
+  if (game.input.pressed('KeyX') && self.anim !== 'attack') {
+    self.play('attack')
+    game.sound.play('swing')
+  }
+}`,
 }
 
 // Shown next to scripts as a reminder of what is available.
@@ -73,7 +103,13 @@ self.vx, vy        velocity (px/s)
 self.grounded      standing on something
 self.touches(tag)  touching object or null
 self.frame         sprite sheet frame
+self.animation     drawing's animation: 'auto' or a name
+self.play('attack') play an animation once
+self.light, glow   light radius, halo 0..1
 self.clicked()     clicked this frame (buttons)
+function onClick(self, game)  runs when clicked
+self.hidden        hide or show it
+text "Score: {score}"  shows game.vars.score
 
 game.input.down('KeyA') / pressed('Space')
 game.input.mouse.x / y / down / clicked
@@ -82,5 +118,5 @@ game.sound.music('name')
 game.find(tag) / findAll(tag) / byName(n)
 game.spawn({...}) / destroy(obj)
 game.attach(child, parent) / detach(child)
-game.vars  game.camera  game.world.gravity
-game.restart()`
+game.vars  game.camera  game.world.gravity / darkness
+game.restart()  game.pause() / resume()`

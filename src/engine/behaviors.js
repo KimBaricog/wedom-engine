@@ -5,10 +5,13 @@
 //   start(self, game, options, state)
 //   update(self, game, dt, options, state)
 //   collide(self, other, game, options, state)   // when a physics contact begins
+//   click(self, game, options, state)            // when the object is clicked (topmost under the mouse)
 // `options` come from the Inspector (the `options` object below gives their defaults).
 // `state` is a private object per preset per object, for remembering things between frames.
 //
-// Option naming: names ending in "Sound" get a sound picker, names ending in "Tag" a tag picker.
+// Option naming: names ending in "Sound" get a sound picker, "Tag" a tag picker, "Object" an object picker.
+// `choices` lists the allowed values of an option, shown as a drop-down.
+import { pivotPoint, pivotX } from './pivot.js'
 
 const approach = (value, target, amount) =>
   value < target ? Math.min(value + amount, target) : Math.max(value - amount, target)
@@ -16,51 +19,77 @@ const approach = (value, target, amount) =>
 const keyAxis = (input, minus, plus) =>
   (plus.some(input.down) ? 1 : 0) - (minus.some(input.down) ? 1 : 0)
 
-const LEFT = ['ArrowLeft', 'KeyA'], RIGHT = ['ArrowRight', 'KeyD']
-const UP = ['ArrowUp', 'KeyW'], DOWN = ['ArrowDown', 'KeyS']
-const JUMP = ['Space', 'ArrowUp', 'KeyW']
+// Which keys move a player. Give two players different schemes (arrows and WASD) to control them separately.
+const CONTROLS = {
+  'arrows + WASD': {
+    left: ['ArrowLeft', 'KeyA'], right: ['ArrowRight', 'KeyD'], up: ['ArrowUp', 'KeyW'], down: ['ArrowDown', 'KeyS'],
+    jump: ['Space', 'ArrowUp', 'KeyW'],
+  },
+  arrows: { left: ['ArrowLeft'], right: ['ArrowRight'], up: ['ArrowUp'], down: ['ArrowDown'], jump: ['ArrowUp'] },
+  WASD: { left: ['KeyA'], right: ['KeyD'], up: ['KeyW'], down: ['KeyS'], jump: ['KeyW', 'Space'] },
+}
+const keysOf = (o) => CONTROLS[o.controls] ?? CONTROLS['arrows + WASD']
+const SCHEMES = Object.keys(CONTROLS)
 
 const center = (o) => ({ x: o.x + o.w / 2, y: o.y + o.h / 2 })
+const overlaps = (a, b) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y
+/** The box an object covers when turned by its angle around its pivot (for hits while swinging). */
+function sweptBox(o) {
+  const r = (o.angle || 0) * Math.PI / 180, c = Math.cos(r), sn = Math.sin(r)
+  const p = pivotPoint(o)
+  const xs = [], ys = []
+  for (const [x, y] of [[o.x, o.y], [o.x + o.w, o.y], [o.x, o.y + o.h], [o.x + o.w, o.y + o.h]]) {
+    const dx = x - p.x, dy = y - p.y
+    xs.push(p.x + dx * c - dy * sn)
+    ys.push(p.y + dx * sn + dy * c)
+  }
+  const x = Math.min(...xs), y = Math.min(...ys)
+  return { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y }
+}
 const usesPhysics = (o) => o.body === 'dynamic' || o.body === 'kinematic'
 
 export const behaviors = {
   platformer: {
     label: 'Platformer controls',
-    description: 'Arrows or A/D to run, Space/W/Up to jump. Makes the object a dynamic body. Tag floors and walls with a static body.',
-    options: { speed: 220, acceleration: 2400, jump: 560, jumpSound: 'jump' },
+    description: 'Run left and right, jump with up (or Space). Makes the object a dynamic body. For two players, give one arrows and the other WASD.',
+    options: { controls: 'arrows + WASD', speed: 220, acceleration: 2400, jump: 560, jumpSound: 'jump' },
+    choices: { controls: SCHEMES },
     start(self) {
       if (!usesPhysics(self)) self.body = 'dynamic'
     },
     update(self, game, dt, o, s) {
       const input = game.input
-      const dir = keyAxis(input, LEFT, RIGHT)
+      const { left, right, jump } = keysOf(o)
+      const dir = keyAxis(input, left, right)
       self.vx = approach(self.vx || 0, dir * o.speed, o.acceleration * dt)
       if (dir) self.flipX = dir < 0
 
       // Coyote time and jump buffering make jumping feel fair.
       s.coyote = self.grounded ? 0.1 : Math.max(0, (s.coyote || 0) - dt)
-      s.buffer = JUMP.some(input.pressed) ? 0.12 : Math.max(0, (s.buffer || 0) - dt)
+      s.buffer = jump.some(input.pressed) ? 0.12 : Math.max(0, (s.buffer || 0) - dt)
       if (s.buffer > 0 && s.coyote > 0) {
         self.vy = -o.jump
         s.buffer = s.coyote = 0
         game.sound.play(o.jumpSound)
       }
       // Let go of jump early for a shorter hop.
-      if (self.vy < 0 && !JUMP.some(input.down)) self.vy += game.world.gravity * dt
+      if (self.vy < 0 && !jump.some(input.down)) self.vy += game.world.gravity * dt
     },
   },
 
   topdown: {
     label: 'Top-down controls',
-    description: 'Arrows or WASD move in 8 directions with no gravity.',
-    options: { speed: 200 },
+    description: 'Moves in 8 directions with no gravity. For two players, give one arrows and the other WASD.',
+    options: { controls: 'arrows + WASD', speed: 200 },
+    choices: { controls: SCHEMES },
     start(self) {
       if (!usesPhysics(self)) self.body = 'dynamic'
       self.gravityScale = 0
     },
     update(self, game, dt, o) {
-      let x = keyAxis(game.input, LEFT, RIGHT)
-      let y = keyAxis(game.input, UP, DOWN)
+      const k = keysOf(o)
+      let x = keyAxis(game.input, k.left, k.right)
+      let y = keyAxis(game.input, k.up, k.down)
       if (x && y) { x *= Math.SQRT1_2; y *= Math.SQRT1_2 }
       self.vx = x * o.speed
       self.vy = y * o.speed
@@ -207,6 +236,123 @@ export const behaviors = {
       self.y = s.baseY + Math.sin(game.time * o.speed) * o.height
     },
   },
+
+  pickup: {
+    label: 'Pick up (held item)',
+    description: 'An item lying in the world: touching it puts it in the hand of the one who touched it, where it follows them and turns with them. Press the drop key to put it down. Pair with Swing weapon.',
+    options: { byTag: 'player', handX: 12, handY: 4, dropKey: 'KeyQ', pickSound: 'powerup' },
+    choices: { dropKey: ['KeyQ', 'KeyG', 'KeyE', 'KeyR', 'none'] },
+    update(self, game, dt, o, s) {
+      s.wait = Math.max(0, (s.wait || 0) - dt)
+      if (self.parent) {
+        if (o.dropKey !== 'none' && game.input.pressed(o.dropKey)) {
+          const holder = self.attach?.to
+          game.detach(self)
+          // Put down at the holder's feet, lying flat.
+          self.angle = 0
+          if (holder) self.y = holder.y + holder.h - self.h
+          s.wait = 0.6 // so it is not picked up again at once
+        }
+        return
+      }
+      const holder = s.wait > 0 ? null : self.touches(o.byTag)
+      if (!holder) return
+      // handX, handY: from the holder's middle to the item's pivot, as when facing right.
+      const face = holder.flipX ? -1 : 1
+      self.flipX = holder.flipX
+      self.angle = 0
+      const c = center(holder)
+      self.x = c.x + o.handX * face - self.w * pivotX(self)
+      self.y = c.y + o.handY - self.h * (self.pivotY ?? 0.5)
+      self.vx = self.vy = 0
+      game.attach(self, holder)
+      game.sound.play(o.pickSound)
+    },
+  },
+
+  swing: {
+    label: 'Swing weapon',
+    description: 'For a held item (attached to a character, or picked up): swings in an arc when the key is pressed, around its pivot (put the pivot on the handle). Hits objects with the hit tag: each hit takes damage from their hp (1 if they have none) and pushes them back; at 0 they are destroyed. The holder plays its attack animation if its drawing has one.',
+    options: { key: 'KeyX', arc: 120, time: 0.25, hitTag: 'enemy', damage: 1, knockback: 300, swingSound: 'swing', hitSound: 'hit', holderAnimation: 'attack' },
+    choices: { key: ['KeyX', 'KeyZ', 'KeyC', 'KeyF', 'KeyJ', 'KeyK', 'Enter', 'ShiftLeft', 'mouse click'] },
+    update(self, game, dt, o, s) {
+      const holder = self.attach?.to
+      const face = (holder ?? self).flipX ? -1 : 1
+      if (s.t === undefined) {
+        self.swinging = false
+        const go = o.key === 'mouse click' ? game.input.mouse.clicked : game.input.pressed(o.key)
+        if (!go || !holder) return // only swings while held
+        s.t = 0
+        s.base = self.angle || 0
+        s.face = face
+        s.hit = new Set()
+        self.swinging = true
+        game.sound.play(o.swingSound)
+        if (o.holderAnimation) holder.play?.(o.holderAnimation)
+      }
+      s.t += dt
+      const done = s.t >= o.time
+      // From raised behind to swung down in front; mirrored when facing left.
+      const p = Math.min(1, s.t / Math.max(0.01, o.time))
+      const base = s.base * (face === s.face ? 1 : -1) // the holder turned around mid-swing
+      self.angle = done ? base : base + face * (-0.6 + p) * o.arc
+      for (const target of game.findAll(o.hitTag)) {
+        if (target === holder || target === self || s.hit.has(target) || !overlaps(sweptBox(self), target)) continue
+        s.hit.add(target)
+        target.hp = (target.hp ?? 1) - o.damage
+        game.sound.play(o.hitSound)
+        if (o.knockback) {
+          target.vx = Math.sign(center(target).x - center(holder ?? self).x || face) * o.knockback
+          target.vy = Math.min(target.vy || 0, -o.knockback * 0.4)
+        }
+        if (target.hp <= 0) game.destroy(target)
+        else target.play?.('hurt')
+      }
+      if (done) {
+        s.t = undefined
+        self.swinging = false
+      }
+    },
+  },
+
+  button: {
+    label: 'Button action',
+    description: 'Does something when clicked, no code needed. "start game": the game waits (paused) until this is clicked, then hides it and everything tagged menu tag.',
+    options: { action: 'add to variable', variable: 'score', amount: 1, targetObject: '', menuTag: 'menu', clickSound: 'blip' },
+    choices: { action: ['start game', 'add to variable', 'set variable', 'show object', 'hide object', 'toggle object', 'restart game', 'nothing'] },
+    // The runtime asks this when the game starts: a start button means "wait for it".
+    startsGame: (o) => o.action === 'start game',
+    start(self) {
+      self.button ??= true
+    },
+    click(self, game, o) {
+      game.sound.play(o.clickSound)
+      const target = game.byName(o.targetObject) ?? game.objects.find((b) => b.id === o.targetObject)
+      switch (o.action) {
+        case 'add to variable': game.vars[o.variable] = (Number(game.vars[o.variable]) || 0) + o.amount; break
+        case 'set variable': game.vars[o.variable] = o.amount; break
+        case 'show object': if (target) target.hidden = false; break
+        case 'hide object': if (target) target.hidden = true; break
+        case 'toggle object': if (target) target.hidden = !target.hidden; break
+        case 'restart game': game.restart(); break
+        case 'start game':
+          game.resume()
+          self.hidden = true
+          if (o.menuTag) game.findAll(o.menuTag).forEach((b) => { b.hidden = true })
+          break
+      }
+    },
+  },
+}
+
+/** Every key an object's presets listen to (to warn when two players share keys). */
+export function controlKeys(list = []) {
+  const keys = new Set()
+  for (const entry of list) {
+    if (!behaviors[entry.type]?.choices?.controls) continue
+    Object.values(keysOf(behaviorOptions(entry))).flat().forEach((k) => keys.add(k))
+  }
+  return keys
 }
 
 /** Options for a preset on an object, with defaults filled in. */

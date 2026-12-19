@@ -14,6 +14,7 @@ export const BUILTIN_SOUNDS = {
     { wave: 'sawtooth', from: 220, to: 50, dur: 0.18, vol: 0.25 },
   ],
   shoot: [{ wave: 'square', from: 1000, to: 180, dur: 0.12, vol: 0.18 }],
+  swing: [{ wave: 'noise', dur: 0.14, vol: 0.22, lowpass: 2200 }],
   explosion: [{ wave: 'noise', dur: 0.6, vol: 0.5, lowpass: 900 }],
   powerup: [400, 500, 600, 800].map((f, i) => ({ wave: 'square', from: f, to: f, at: i * 0.07, dur: 0.08, vol: 0.18 })),
   blip: [{ wave: 'sine', from: 660, to: 660, dur: 0.06, vol: 0.3 }],

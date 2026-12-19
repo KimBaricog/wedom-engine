@@ -3,6 +3,7 @@
 //   <script type="application/json" id="game-data">{ name, objects, assets, world }</script>
 import { createRenderer, HEIGHT, WIDTH } from './engine/renderer.js'
 import { createGame } from './engine/runtime.js'
+import { sheetsFor } from './engine/sheets.js'
 import { createAudio } from './engine/audio.js'
 import { playView, pointerToGame } from './engine/view.js'
 
@@ -28,7 +29,7 @@ async function main() {
   // Before the player clicks: show the scene as built, standing still.
   function draw() {
     shown = playView(renderer.size(), game ? game.camera : { x: 0, y: 0 })
-    renderer.draw(game ? game.objects : data.objects, { ...shown, assets: data.assets.images })
+    renderer.draw(game ? game.objects : data.objects, { ...shown, assets: data.assets.images, world: game ? game.world : data.world })
   }
   draw()
   new ResizeObserver(() => draw()).observe(host)
@@ -71,12 +72,13 @@ async function main() {
   function start() {
     startScreen.remove()
     audio.preload()
-    game = createGame({ objects: data.objects, world: data.world, screen: { width: WIDTH, height: HEIGHT } }, audio)
+    game = createGame({ objects: data.objects, world: data.world, screen: { width: WIDTH, height: HEIGHT }, sheets: sheetsFor(data.assets.images) }, audio)
     let last = performance.now(), acc = 0, shownError = ''
     const frame = (now) => {
       acc += Math.min((now - last) / 1000, 0.25)
       last = now
       for (; acc >= STEP; acc -= STEP) game.step(STEP)
+      host.style.cursor = game.cursor // a hand over buttons
       draw()
       if (game.error !== shownError) {
         shownError = game.error

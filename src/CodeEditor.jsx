@@ -16,7 +16,7 @@ const SELF = [
   ['grounded', 'property', 'standing on something'], ['ground', 'property', 'the object stood on'],
   ['body', 'property', "'none' | 'static' | 'kinematic' | 'dynamic'"], ['gravityScale', 'property'],
   ['bounce', 'property'], ['friction', 'property'], ['sensor', 'property'],
-  ['frame', 'property', 'sprite sheet frame'], ['frames', 'property'], ['fps', 'property'], ['flipX', 'property'],
+  ['frame', 'property', 'sprite sheet frame'], ['frames', 'property'], ['animation', 'property', "drawing's animation: 'auto' or a name"], ['anim', 'property', 'animation playing now'], ['play', 'method', "(name) play a drawing's animation once"], ['light', 'property', 'light radius in px (0: none)'], ['lightColor', 'property', "'#rrggbb'"], ['lightBrightness', 'property', '0..1'], ['glow', 'property', 'halo 0..1'], ['flicker', 'property', 'light wavers like a flame'], ['swinging', 'property', 'Swing weapon is mid-swing'], ['hp', 'property', 'hit points (Swing weapon)'], ['fps', 'property'], ['flipX', 'property'],
   ['look', 'property', "'auto' | 'box' | 'hero' | 'slime' | 'bat'"],
   ['hidden', 'property'], ['pinned', 'property', 'on the screen (HUD), not in the world'],
   ['parent', 'property', 'id of the object it follows'], ['parentRotate', 'property', 'also turns with the parent'],
@@ -29,12 +29,12 @@ const API = {
   other: SELF,
   game: [
     ['input', 'namespace', 'keyboard and mouse'], ['sound', 'namespace', 'play sounds'], ['camera', 'property', '{ x, y }'],
-    ['world', 'property', '{ gravity }'], ['vars', 'property', 'shared values, e.g. score'], ['time', 'property', 'seconds since start'],
+    ['world', 'property', '{ gravity, darkness, darkColor }'], ['vars', 'property', 'shared values, e.g. score'], ['time', 'property', 'seconds since start'],
     ['screen', 'property', '{ width, height }'], ['objects', 'property', 'every object'],
     ['find', 'method', '(tag) → first object with tag'], ['findAll', 'method', '(tag) → objects with tag'],
     ['byName', 'method', '(name) → object'], ['spawn', 'method', '({ x, y, w, h, ... }) → new object'],
     ['destroy', 'method', '(object)'], ['attach', 'method', '(child, parent, rotate?) child follows parent'],
-    ['detach', 'method', '(child) stop following'], ['restart', 'method', '() restart the game'],
+    ['detach', 'method', '(child) stop following'], ['restart', 'method', '() restart the game'], ['pause', 'method', '() freeze everything except screen (pinned) objects'], ['resume', 'method', '() carry on after pause'], ['paused', 'property', 'true while paused'],
   ],
   'game.input': [
     ['down', 'method', "(code) key is held, e.g. 'KeyA', 'Space', 'ArrowLeft'"],
@@ -47,7 +47,7 @@ const API = {
     ['music', 'method', '(name, { volume }) loop background music'], ['stopAll', 'method', '()'],
   ],
   'game.camera': [['x', 'property'], ['y', 'property']],
-  'game.world': [['gravity', 'property', 'px/s²']],
+  'game.world': [['gravity', 'property', 'px/s²'], ['darkness', 'property', '0 (day) .. 1 (pitch dark)'], ['darkColor', 'property', "'#rrggbb' color of the dark"]],
 }
 
 function apiCompletions(context) {
@@ -67,6 +67,7 @@ const functionSnippets = [
   snippetCompletion('function start(self, game) {\n\t${}\n}', { label: 'start', type: 'function', detail: 'runs once', boost: 5 }),
   snippetCompletion('function update(self, game, dt) {\n\t${}\n}', { label: 'update', type: 'function', detail: '60 times a second', boost: 5 }),
   snippetCompletion('function onCollide(self, other, game) {\n\t${}\n}', { label: 'onCollide', type: 'function', detail: 'when a contact starts', boost: 5 }),
+  snippetCompletion('function onClick(self, game) {\n\t${}\n}', { label: 'onClick', type: 'function', detail: 'when this is clicked', boost: 5 }),
 ]
 
 function snippetSource(context) {

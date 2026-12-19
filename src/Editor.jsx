@@ -3,29 +3,28 @@ import Stage from "./Stage.jsx";
 import Inspector from "./Inspector.jsx";
 import AssetPanel from "./AssetPanel.jsx";
 import ScriptTab from "./ScriptTab.jsx";
+import AddUIMenu from "./AddUIMenu.jsx";
+import SceneList from "./SceneList.jsx";
+import { requestSync, setOpenProject, useCloud } from "./cloud/cloud.js";
 import {
   BookOpen,
   Box,
   Braces,
   BringToFront,
-  CornerDownRight,
   Copy,
   Download,
   Gamepad2,
-  Lock,
-  LockOpen,
+  FolderPlus,
   Maximize,
   Menu,
   PanelBottom,
   PanelLeft,
   PanelRight,
-  Pin,
   Play,
   Redo2,
   SendToBack,
   Square,
   Trash,
-  Type,
   Undo2,
   X,
 } from "lucide-react";
@@ -45,16 +44,63 @@ import {
 // One audio engine for the whole editor: previews and games share it.
 const audio = createAudio();
 
-export default function Editor({
+// Loads the project from browser storage, then shows the editor.
+export default function Editor(props) {
+  const { projectId, onExit } = props;
+  const [loaded, setLoaded] = useState({ id: null, project: undefined });
+  useEffect(() => {
+    let live = true;
+    loadProject(projectId).then(
+      (project) => live && setLoaded({ id: projectId, project }),
+      () => live && setLoaded({ id: projectId, project: null }),
+    );
+    return () => {
+      live = false;
+    };
+  }, [projectId]);
+
+  if (loaded.id !== projectId) {
+    return (
+      <div className="menu">
+        <div className="menu-inner">
+          <p className="hint">Opening project…</p>
+        </div>
+      </div>
+    );
+  }
+  if (!loaded.project) {
+    return (
+      <div className="menu">
+        <div className="menu-inner">
+          <p className="error">
+            This project could not be opened. Its save may be missing or
+            damaged.
+          </p>
+          <button className="primary" onClick={onExit}>
+            Back to menu
+          </button>
+        </div>
+      </div>
+    );
+  }
+  return <EditorView {...props} initial={loaded.project} />;
+}
+
+function EditorView({
   projectId,
+  initial,
   name: startName,
   onExit,
   onDocs,
   docsOpen,
 }) {
-  const [project, setProject] = useState(() => loadProject(projectId));
+  const [project, setProject] = useState(initial);
   const [name, setName] = useState(startName);
-  const [selectedId, setSelectedId] = useState(null);
+  // Selected object ids. The last one is the main one: the Inspector and the resize handles show it.
+  const [selection, setSelection] = useState([]);
+  const setSelectedId = (id) => setSelection(id ? [id] : []);
+  const toggleSelected = (id) =>
+    setSelection((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]));
   const [playing, setPlaying] = useState(false);
   const [status, setStatus] = useState("");
   const [saved, setSaved] = useState(true);
@@ -67,11 +113,40 @@ export default function Editor({
     .join("");
   const opened = useRef(project);
 
-  // Save on every change (but not just for opening it, so "last edited" stays honest).
+  // Save shortly after every change (but not just for opening it, so "last edited" stays honest).
+  // Changes in quick succession (dragging, typing) are saved together; leaving saves at once.
+  const pending = useRef(null);
+  const flush = useRef(() => {});
   useEffect(() => {
-    if (project && project !== opened.current)
-      setSaved(saveProject(projectId, project));
+    if (project === opened.current) return;
+    let ok = true;
+    const save = () => {
+      flush.current = () => {};
+      clearTimeout(pending.current);
+      saveProject(projectId, project).then((result) => {
+        if (ok) setSaved(result);
+        if (result) requestSync(4000); // upload a few seconds after the last change
+      });
+    };
+    flush.current = save;
+    clearTimeout(pending.current);
+    pending.current = setTimeout(save, 400);
+    return () => {
+      ok = false;
+    };
   }, [project, projectId]);
+  useEffect(() => {
+    const saveNow = () => flush.current();
+    window.addEventListener("pagehide", saveNow);
+    setOpenProject(projectId);
+    return () => {
+      window.removeEventListener("pagehide", saveNow);
+      saveNow(); // leaving the editor
+      setOpenProject(null);
+      requestSync(0); // the sync waits for that save to finish
+    };
+  }, [projectId]);
+  const cloud = useCloud();
   useEffect(() => {
     if (project) audio.setLibrary(soundLibrary(project.assets));
   }, [project]);
@@ -132,7 +207,11 @@ export default function Editor({
     assets: { images: {}, sounds: {} },
     world: {},
   };
-  const selected = objects.find((o) => o.id === selectedId);
+  const selectedObjects = selection
+    .map((id) => objects.find((o) => o.id === id))
+    .filter(Boolean);
+  const selected = selectedObjects.at(-1);
+  const selectedId = selected?.id ?? null;
 
   // Tabs of deleted objects disappear; if the open one went, the scene shows.
   const tabObjects = tabs
@@ -173,6 +252,42 @@ export default function Editor({
         return o;
       });
     });
+  // Several objects at once, as one undo step: { id: changes }.
+  const updateMany = (changesById) =>
+    setObjects((list) =>
+      list.map((o) => (changesById[o.id] ? { ...o, ...changesById[o.id] } : o)),
+    );
+  // Move the selected objects (and what is attached to them); locked ones stay put.
+  const moveSelected = (dx, dy) =>
+    setObjects((list) => {
+      const ids = new Set(
+        selectedObjects.filter((o) => !o.locked).map((o) => o.id),
+      );
+      for (const id of [...ids]) descendants(list, id).forEach((k) => ids.add(k));
+      return list.map((o) =>
+        ids.has(o.id) ? { ...o, x: o.x + dx, y: o.y + dy } : o,
+      );
+    });
+  // A new folder in the Scene list; the selected objects go into it.
+  const newFolder = () => {
+    const used = new Set((project.folders || []).map((f) => f.name));
+    let n = (project.folders || []).length + 1;
+    while (used.has(`Folder ${n}`)) n++;
+    const folder = { id: newId(), name: `Folder ${n}` };
+    const ids = new Set(selectedObjects.map((o) => o.id));
+    setProject((p) => ({
+      ...p,
+      folders: [...(p.folders || []), folder],
+      objects: p.objects.map((o) =>
+        ids.has(o.id) ? { ...o, folder: folder.id } : o,
+      ),
+    }));
+    setStatus(
+      ids.size
+        ? `Made ${folder.name} with ${ids.size} object${ids.size > 1 ? "s" : ""}. Double-click its name to rename it.`
+        : `Made ${folder.name}. Drag objects onto it, then double-click its name to rename it.`,
+    );
+  };
   const insert = (o) => {
     setObjects((list) => [...list, o]);
     setSelectedId(o.id);
@@ -245,24 +360,45 @@ export default function Editor({
     onExit();
   };
 
-  const remove = () => {
-    if (!selected) return;
-    // Objects attached to it stay where they are, no longer attached.
+  const remove = (targets = selectedObjects) => {
+    if (!targets.length) return;
+    const ids = new Set(targets.map((o) => o.id));
+    // Objects attached to them stay where they are, no longer attached.
     setObjects((list) =>
       list
-        .filter((o) => o.id !== selectedId)
-        .map((o) => (o.parent === selectedId ? { ...o, parent: null } : o)),
+        .filter((o) => !ids.has(o.id))
+        .map((o) => (ids.has(o.parent) ? { ...o, parent: null } : o)),
     );
-    setSelectedId(null);
+    setSelection((s) => s.filter((id) => !ids.has(id)));
   };
-  const duplicate = (source = selected) => {
-    if (source)
-      insert({
-        ...structuredClone(source),
-        id: newId(),
-        x: source.x + 20,
-        y: source.y + 20,
-      });
+  // "Player" becomes "Player 2", "Player 2" becomes "Player 3" (the next number not in use).
+  const nextName = (name, used) => {
+    const base = String(name).replace(/ \d+$/, "");
+    if (!used.has(name)) return name; // e.g. pasting after a cut
+    let n = 2;
+    while (used.has(`${base} ${n}`)) n++;
+    return `${base} ${n}`;
+  };
+  // Copies of the given objects, 20 px down and right, and selects the copies.
+  // A copy attached to another copied object is attached to that object's copy.
+  const duplicate = (sources = selectedObjects) => {
+    if (!sources.length) return;
+    const used = new Set(project.objects.map((o) => o.name));
+    const ids = new Map(sources.map((o) => [o.id, newId()]));
+    const copies = sources.map((o) => {
+      const name = nextName(o.name, used);
+      used.add(name);
+      return {
+        ...structuredClone(o),
+        id: ids.get(o.id),
+        name,
+        x: o.x + 20,
+        y: o.y + 20,
+        parent: ids.get(o.parent) ?? o.parent,
+      };
+    });
+    setObjects((list) => [...list, ...copies]);
+    setSelection(copies.map((c) => c.id));
   };
 
   const onKey = (e) => {
@@ -290,37 +426,46 @@ export default function Editor({
     if (ctrl && (key === "y" || (key === "z" && e.shiftKey))) return run(redo);
     if (!onScene) return; // object shortcuts only act on the scene
     if (ctrl) {
+      if (key === "a")
+        return run(() =>
+          setSelection(
+            objects.filter((o) => !o.locked && !o.editorHidden).map((o) => o.id),
+          ),
+        );
       if (key === "d") return run(() => duplicate());
       if (key === "c" && selected)
         return run(() => {
-          clipboard.current = structuredClone(selected);
+          clipboard.current = structuredClone(selectedObjects);
         });
-      if (key === "x" && selected && !selected.locked)
+      const unlocked = selectedObjects.filter((o) => !o.locked);
+      if (key === "x" && unlocked.length)
         return run(() => {
-          clipboard.current = structuredClone(selected);
-          remove();
+          clipboard.current = structuredClone(unlocked);
+          remove(unlocked);
         });
       if (key === "v" && clipboard.current)
         return run(() => {
           duplicate(clipboard.current);
-          clipboard.current = {
-            ...clipboard.current,
-            x: clipboard.current.x + 20,
-            y: clipboard.current.y + 20,
-          };
+          clipboard.current = clipboard.current.map((o) => ({
+            ...o,
+            x: o.x + 20,
+            y: o.y + 20,
+          }));
         });
       if (e.key === "]") return run(() => move(1));
       if (e.key === "[") return run(() => move(-1));
       return;
     }
     if (e.key === "Delete" || e.key === "Backspace") {
-      if (selected?.locked)
-        return run(() =>
+      const locked = selectedObjects.filter((o) => o.locked);
+      const free = selectedObjects.filter((o) => !o.locked);
+      return run(() => {
+        remove(free);
+        if (locked.length)
           setStatus(
-            `${selected.name} is locked. Unlock it (🔒) to delete it with the keyboard.`,
-          ),
-        );
-      return run(remove);
+            `${locked.map((o) => o.name).join(", ")} ${locked.length > 1 ? "are" : "is"} locked. Unlock (🔒) to delete with the keyboard.`,
+          );
+      });
     }
     if (e.key === "Escape") return run(() => setSelectedId(null));
     const arrows = {
@@ -329,37 +474,16 @@ export default function Editor({
       ArrowUp: [0, -1],
       ArrowDown: [0, 1],
     };
-    if (arrows[e.key] && selected && !selected.locked) {
+    if (arrows[e.key] && selectedObjects.some((o) => !o.locked)) {
       const step = e.shiftKey ? 10 : 1;
       const [dx, dy] = arrows[e.key];
-      return run(() =>
-        update(selected.id, {
-          x: selected.x + dx * step,
-          y: selected.y + dy * step,
-        }),
-      );
+      return run(() => moveSelected(dx * step, dy * step));
     }
   };
 
   useEffect(() => {
     keys.current = onKey;
   });
-
-  if (!project) {
-    return (
-      <div className="menu">
-        <div className="menu-inner">
-          <p className="error">
-            This project could not be opened. Its save may be missing or
-            damaged.
-          </p>
-          <button className="primary" onClick={onExit}>
-            Back to menu
-          </button>
-        </div>
-      </div>
-    );
-  }
 
   return (
     <div className={"editor" + hidden} style={panels.style}>
@@ -385,8 +509,15 @@ export default function Editor({
           />
           <small className={saved ? "" : "error"}>
             {saved
-              ? "Saved in this browser"
-              : "Not saved: images or sounds are too large for browser storage"}
+              ? cloud.user
+                ? {
+                    syncing: "Saved · syncing to your account…",
+                    synced: "Saved · synced to your account",
+                    offline: "Saved in this browser · offline, will sync later",
+                    error: "Saved in this browser · sync failed, retries after your next change",
+                  }[cloud.status] ?? "Saved in this browser"
+                : "Saved in this browser"
+              : "Not saved: browser storage is full. Remove large images or sounds, or delete other projects."}
           </small>
         </div>
         <button
@@ -397,24 +528,7 @@ export default function Editor({
           <Box size={16} aria-hidden="true" />
           Box
         </button>
-        <button
-          disabled={playing}
-          onClick={() =>
-            insert(
-              newObject({
-                name: "Text",
-                w: 160,
-                h: 30,
-                color: "#ffffff",
-                text: "Hello",
-              }),
-            )
-          }
-          title="Add a text"
-        >
-          <Type size={16} aria-hidden="true" />
-          Text
-        </button>
+        <AddUIMenu disabled={playing} onAdd={insert} />
         <button
           disabled={playing || !canUndo}
           onClick={undo}
@@ -441,7 +555,7 @@ export default function Editor({
         </button>
         <button
           disabled={playing || !selected}
-          onClick={remove}
+          onClick={() => remove()}
           title="Delete (Delete key)"
         >
           <Trash size={16} aria-hidden="true" />
@@ -529,57 +643,31 @@ export default function Editor({
             <BringToFront size={16} aria-hidden="true" />
             Front
           </button>
-        </div>
-        {objects.map((o) => (
-          <div
-            key={o.id}
-            className={o.id === selectedId ? "item-row active" : "item-row"}
+          <button
+            disabled={playing}
+            onClick={newFolder}
+            title={
+              selection.length
+                ? "New folder, with the selected objects in it"
+                : "New folder (then drag objects onto it)"
+            }
+            aria-label="New folder"
           >
-            <button
-              disabled={playing}
-              className="item"
-              onClick={() => setSelectedId(o.id)}
-              onDoubleClick={() => openScript(o.id)}
-              title="Double-click to edit its script in a tab"
-            >
-              <i style={{ background: o.color }} />
-              {o.parent && objects.some((p) => p.id === o.parent) && (
-                <CornerDownRight
-                  size={13}
-                  className="item-icon"
-                  aria-label="attached"
-                />
-              )}
-              <span className="item-name">{o.name}</span>
-              {o.pinned && (
-                <Pin
-                  size={13}
-                  className="item-icon"
-                  aria-label="pinned to the screen"
-                />
-              )}
-              {o.body && o.body !== "none" && !o.pinned && <em>{o.body}</em>}
-            </button>
-            <button
-              disabled={playing}
-              className={o.locked ? "lock on" : "lock"}
-              onClick={() => update(o.id, { locked: !o.locked })}
-              title={
-                o.locked
-                  ? "Locked: cannot be picked or moved in the scene. Click to unlock."
-                  : "Lock (stop it being picked or moved in the scene)"
-              }
-              aria-label="Locked"
-              aria-pressed={!!o.locked}
-            >
-              {o.locked ? (
-                <Lock size={14} aria-hidden="true" />
-              ) : (
-                <LockOpen size={14} aria-hidden="true" />
-              )}
-            </button>
-          </div>
-        ))}
+            <FolderPlus size={16} aria-hidden="true" />
+          </button>
+        </div>
+        <SceneList
+          objects={objects}
+          folders={project.folders || []}
+          selection={selectedObjects.map((o) => o.id)}
+          playing={playing}
+          setProject={setProject}
+          setSelection={setSelection}
+          onSelectOne={setSelectedId}
+          onToggleSelect={toggleSelected}
+          onUpdate={update}
+          onOpenScript={openScript}
+        />
         <AssetPanel
           project={project}
           setProject={setProject}
@@ -630,13 +718,14 @@ export default function Editor({
         <Stage
           project={project}
           audio={audio}
-          selectedId={selectedId}
+          selectedIds={selectedObjects.map((o) => o.id)}
           playing={playing}
           viewportRef={viewport}
           fullscreen={fullscreen}
           onFullscreen={toggleFullscreen}
-          onSelect={setSelectedId}
+          onSelect={setSelection}
           onChange={update}
+          onChangeMany={updateMany}
           onStatus={setStatus}
         />
         {scriptObject && (
@@ -659,7 +748,15 @@ export default function Editor({
 
       <Inspector
         object={selected}
+        selection={selectedObjects}
+        folders={project.folders || []}
+        onChangeMany={(changes) =>
+          updateMany(
+            Object.fromEntries(selectedObjects.map((o) => [o.id, changes])),
+          )
+        }
         assets={assets}
+        worldDarkness={world.darkness}
         objects={objects}
         audio={audio}
         onChange={update}

@@ -1,8 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import { createRenderer, handlesFor, HEIGHT, WIDTH } from './engine/renderer.js'
 import { createGame } from './engine/runtime.js'
+import { sheetsFor } from './engine/sheets.js'
+import { pivotPoint } from './engine/pivot.js'
 import { playView } from './engine/view.js'
-import { Locate, Maximize, Minimize, Scan, ZoomIn, ZoomOut } from 'lucide-react'
+import { descendants } from './project.js'
+import { Locate, Maximize, Minimize, Moon, Scan, Sun, ZoomIn, ZoomOut } from 'lucide-react'
 
 const snap = (n) => Math.round(n / 10) * 10
 const STEP = 1 / 60
@@ -18,7 +21,10 @@ function fitView({ width, height }) {
   return { zoom, x: WIDTH / 2 - width / 2 / zoom, y: HEIGHT / 2 - height / 2 / zoom }
 }
 
-export default function Stage({ project, audio, selectedId, playing, onSelect, onChange, onStatus, viewportRef, fullscreen, onFullscreen }) {
+// selectedIds: everything selected; the last one is the main one (resize handles, Inspector).
+// onSelect(ids) replaces the selection. onChangeMany({ id: changes }) changes several objects in one undo step.
+export default function Stage({ project, audio, selectedIds, playing, onSelect, onChange, onChangeMany, onStatus, viewportRef, fullscreen, onFullscreen }) {
+  const selectedId = selectedIds.at(-1) ?? null
   const host = useRef(null)
   const drag = useRef(null)
   const game = useRef(null)
@@ -27,6 +33,8 @@ export default function Stage({ project, audio, selectedId, playing, onSelect, o
   const screenArea = useRef(null) // while playing: where the game screen is on the canvas
   const [renderer, setRenderer] = useState(null)
   const [view, setView] = useState(null)
+  const [marquee, setMarquee] = useState(null) // Shift-drag on empty space: the selection box
+  const [lightPreview, setLightPreview] = useState(true) // the editor shows darkness as in the game; off lights everything up
   const { objects, assets, world } = project
 
   useEffect(() => {
@@ -50,15 +58,15 @@ export default function Stage({ project, audio, selectedId, playing, onSelect, o
     if (!renderer || !view || playing) return
     redraw.current = () => {
       shown.current = view
-      renderer.draw(objects, { view, selectedId, assets: assets.images, editing: true })
+      renderer.draw(objects, { view, selectedId, selectedIds, marquee, assets: assets.images, editing: true, world, lighting: lightPreview })
     }
     redraw.current()
-  }, [renderer, view, playing, objects, selectedId, assets])
+  }, [renderer, view, playing, objects, selectedId, selectedIds, marquee, assets, world, lightPreview])
 
   useEffect(() => {
     if (!renderer || !playing) return
     audio.preload()
-    const g = (game.current = createGame({ objects, world, screen: { width: WIDTH, height: HEIGHT } }, audio))
+    const g = (game.current = createGame({ objects, world, screen: { width: WIDTH, height: HEIGHT }, sheets: sheetsFor(assets.images) }, audio))
     const down = (e) => {
       if (e.target.closest?.('input, textarea, select, [contenteditable]')) return
       if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault()
@@ -72,16 +80,17 @@ export default function Stage({ project, audio, selectedId, playing, onSelect, o
       acc += Math.min((now - last) / 1000, 0.25)
       last = now
       for (; acc >= STEP; acc -= STEP) g.step(STEP)
+      if (host.current) host.current.style.cursor = g.cursor // a hand over buttons
       const draw = () => {
         const { view: v, screenRect } = playView(renderer.size(), g.camera)
         shown.current = v
         screenArea.current = { ...screenRect, zoom: v.zoom }
-        renderer.draw(g.objects, { view: v, screenRect, assets: assets.images })
+        renderer.draw(g.objects, { view: v, screenRect, assets: assets.images, world: g.world })
       }
       redraw.current = draw
       draw()
       const vars = JSON.stringify(g.vars)
-      const text = g.error ? `Error in ${g.error}` : `Playing · ${g.objects.length} objects · vars ${vars}`
+      const text = g.error ? `Error in ${g.error}` : `${g.paused ? 'Paused (waiting for Start)' : 'Playing'} · ${g.objects.length} objects · vars ${vars}`
       if (text !== status) onStatus((status = text))
       id = requestAnimationFrame(frame)
     }
@@ -148,7 +157,7 @@ export default function Stage({ project, audio, selectedId, playing, onSelect, o
   const handleAt = (p) => {
     const o = objects.find((b) => b.id === selectedId)
     const v = shown.current
-    if (!o || o.locked || !v) return null
+    if (!o || o.locked || o.editorHidden || !v) return null
     const hit = handlesFor(o, v.zoom).find((h) => Math.hypot((h.x - v.x) * v.zoom - p.x, (h.y - v.y) * v.zoom - p.y) <= 7)
     return hit ? { ...hit, object: o } : null
   }
@@ -158,7 +167,7 @@ export default function Stage({ project, audio, selectedId, playing, onSelect, o
     const b = d.start
     if (d.rotate) {
       // Turn around the pivot point.
-      const cx = b.x + b.w * (b.pivotX ?? 0.5), cy = b.y + b.h * (b.pivotY ?? 0.5)
+      const { x: cx, y: cy } = pivotPoint(b)
       let angle = Math.atan2(w.y - cy, w.x - cx) * 180 / Math.PI + 90
       if (!shift) angle = Math.round(angle / 15) * 15 // Shift: free rotation
       return onChange(b.id, { angle: Math.round(((angle % 360) + 360) % 360) })
@@ -188,20 +197,42 @@ export default function Stage({ project, audio, selectedId, playing, onSelect, o
     e.currentTarget.setPointerCapture(e.pointerId)
     const p = canvasPoint(e)
     const w = worldPoint(p)
-    const handle = e.button === 0 && handleAt(p)
+    const handle = e.button === 0 && selectedIds.length === 1 && !e.shiftKey && handleAt(p)
     if (handle) {
       drag.current = { handle: true, rotate: handle.rotate, sx: handle.sx, sy: handle.sy, start: { ...handle.object } }
       return
     }
     // Middle or right button always pans; left button drags an object, or pans on empty space.
     // Locked objects cannot be picked in the scene (select them in the Scene list instead).
-    const o = e.button === 0 && objects.findLast((b) => !b.locked && w.x >= b.x && w.x <= b.x + b.w && w.y >= b.y && w.y <= b.y + b.h)
+    const o = e.button === 0 && objects.findLast((b) => !b.locked && !b.editorHidden && w.x >= b.x && w.x <= b.x + b.w && w.y >= b.y && w.y <= b.y + b.h)
+    const adding = e.shiftKey || e.ctrlKey || e.metaKey
     if (o) {
-      onSelect(o.id)
-      drag.current = { id: o.id, dx: w.x - o.x, dy: w.y - o.y }
+      let ids
+      if (adding) {
+        // Shift or Ctrl click: add it to the selection, or take it out if it is already in.
+        if (selectedIds.includes(o.id)) return onSelect(selectedIds.filter((id) => id !== o.id))
+        ids = [...selectedIds, o.id]
+      } else {
+        // Clicking one of several selected keeps them all (to drag them together) and makes it the main one.
+        ids = selectedIds.includes(o.id) ? [...selectedIds.filter((id) => id !== o.id), o.id] : [o.id]
+      }
+      onSelect(ids)
+      // Everything selected moves together, with whatever is attached to it. Locked objects stay.
+      const moving = new Set(ids.filter((id) => !objects.find((b) => b.id === id)?.locked))
+      for (const id of [...moving]) descendants(objects, id).forEach((k) => moving.add(k))
+      drag.current = {
+        id: o.id, dx: w.x - o.x, dy: w.y - o.y,
+        start: Object.fromEntries(objects.filter((b) => moving.has(b.id)).map((b) => [b.id, { x: b.x, y: b.y }])),
+        // A click (no drag) on one of several selected objects selects just that one.
+        collapse: !adding && ids.length > 1,
+      }
       return
     }
-    if (e.button === 0) onSelect(null)
+    if (e.button === 0 && adding) {
+      drag.current = { box: true, from: w, keep: selectedIds }
+      return
+    }
+    if (e.button === 0) onSelect([])
     drag.current = { pan: true, sx: p.x, sy: p.y, vx: view.x, vy: view.y }
     setCursor('grabbing')
   }
@@ -222,12 +253,31 @@ export default function Stage({ project, audio, selectedId, playing, onSelect, o
       return
     }
     const w = worldPoint(p)
+    if (d.box) {
+      setMarquee({ x: Math.min(d.from.x, w.x), y: Math.min(d.from.y, w.y), w: Math.abs(w.x - d.from.x), h: Math.abs(w.y - d.from.y) })
+      return
+    }
     const round = e.shiftKey ? Math.round : snap
-    onChange(d.id, { x: round(w.x - d.dx), y: round(w.y - d.dy) })
+    const first = d.start[d.id]
+    const dx = round(w.x - d.dx) - first.x, dy = round(w.y - d.dy) - first.y
+    if (!dx && !dy && !d.moved) return
+    d.moved = true
+    onChangeMany(Object.fromEntries(Object.entries(d.start).map(([id, s]) => [id, { x: s.x + dx, y: s.y + dy }])))
   }
 
   const pointerUp = (e) => {
-    if (drag.current?.pan || drag.current?.handle) setCursor('')
+    const d = drag.current
+    if (d?.pan || d?.handle) setCursor('')
+    if (d?.box) {
+      // Add everything the box touches (except locked and editor-hidden objects).
+      if (marquee) {
+        const m = marquee
+        const hits = objects.filter((o) => !o.locked && !o.editorHidden && o.x < m.x + m.w && o.x + o.w > m.x && o.y < m.y + m.h && o.y + o.h > m.y)
+        onSelect([...new Set([...d.keep, ...hits.map((o) => o.id)])])
+      }
+      setMarquee(null)
+    }
+    if (d?.collapse && !d.moved) onSelect([d.id])
     drag.current = null
     mouse(e, { down: false })
   }
@@ -243,7 +293,7 @@ export default function Stage({ project, audio, selectedId, playing, onSelect, o
     <main className="viewport" ref={viewportRef}>
       <div className="canvas-host" ref={host} onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={pointerUp}
         onContextMenu={(e) => e.preventDefault()}
-        title={playing ? '' : 'Wheel: zoom · Drag empty space or right/middle-drag: pan · Drag objects to move (Shift: 1 px)'} />
+        title={playing ? '' : 'Wheel: zoom · Drag empty space or right/middle-drag: pan · Drag objects to move (Shift: 1 px) · Shift+click: select several · Shift+drag empty space: select with a box'} />
       {playing && (
         <button className="fullscreen-button" onClick={(e) => { e.currentTarget.blur(); onFullscreen() }} title={fullscreen ? 'Exit full screen (Esc)' : 'Full screen (Alt+Enter)'}>
           {fullscreen ? <><Minimize size={16} aria-hidden="true" />Exit full screen</> : <><Maximize size={16} aria-hidden="true" />Full screen</>}
@@ -256,6 +306,11 @@ export default function Stage({ project, audio, selectedId, playing, onSelect, o
           <button onClick={() => zoomAt(1.25)} title="Zoom in" aria-label="Zoom in"><ZoomIn size={16} aria-hidden="true" /></button>
           <button onClick={() => setView(fitView(renderer.size()))} title="Show the whole game screen" aria-label="Fit"><Scan size={16} aria-hidden="true" /></button>
           <button onClick={focusSelected} disabled={!selectedId} title="Center the selected object" aria-label="Center the selected object"><Locate size={16} aria-hidden="true" /></button>
+          {world.darkness > 0 && (
+            <button className={lightPreview ? 'on' : ''} aria-pressed={lightPreview} onClick={() => setLightPreview(!lightPreview)}
+              title={lightPreview ? 'Showing darkness as in the game. Click to light everything up while you build.' : 'Click to show darkness as in the game'}
+              aria-label="Preview darkness">{lightPreview ? <Moon size={16} aria-hidden="true" /> : <Sun size={16} aria-hidden="true" />}</button>
+          )}
         </div>
       )}
     </main>

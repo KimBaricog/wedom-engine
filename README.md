@@ -11,6 +11,9 @@ npm run dev
 
 - **Textures**: import images in the left panel, then pick one per object. Sprites stay sharp
   (pixel art mode). Images can stretch, **tile**, or be a **sprite sheet strip** (`frames` + `fps`). Objects can be flipped.
+- **Pixel editor and animation**: draw characters, weapons and items, with named animations (`idle`, `walk`, `jump`...)
+  that switch by themselves as the object moves, and held weapons that swing. See [docs/ANIMATION.md](docs/ANIMATION.md).
+- **Lighting**: make the world dark, give objects lights (radius, color, flicker) and glows. See [docs/LIGHTING.md](docs/LIGHTING.md).
 - **Sound**: built-in retro effects (`jump`, `coin`, `hit`, `shoot`, `explosion`, `powerup`, `blip`, `lose`) plus imported sound files.
   `game.sound.play('name', { volume, pitch })`, `game.sound.music('name')`.
 - **Physics**: box collisions with `static`, `kinematic` and `dynamic` bodies, gravity, bounce, friction,
@@ -47,6 +50,10 @@ function onCollide(self, other, game) {}     // when a physics contact begins
 - `src/engine/physics.js`: collision and bodies
 - `src/engine/audio.js`: Web Audio sound effects and files
 - `src/engine/renderer.js`: Pixi drawing, textures, tiling, sprite sheets
+- `src/engine/lighting.js`: darkness, lights and glows (see [docs/LIGHTING.md](docs/LIGHTING.md))
+- `src/engine/sheets.js`: named animations of drawings (see [docs/ANIMATION.md](docs/ANIMATION.md))
+- `src/PixelEditor.jsx`, `src/pixels.js`: the pixel editor and how drawings are saved
+- `docs/`: guides; `docs/ANIMATION.md` and `docs/LIGHTING.md` are also shown on the in-app Docs page
 - `src/engine/behaviors.js`: preset scripts (add new presets here)
 - `src/engine/runtime.js`: runs scripts, presets and physics each step
 - `src/engine/templates.js`: custom-script starting points
